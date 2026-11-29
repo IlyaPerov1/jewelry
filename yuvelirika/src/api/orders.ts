@@ -1,0 +1,130 @@
+import { supabase } from './supabase'
+import { compressImage } from '../lib/image'
+import { todayISO } from '../lib/format'
+import type { HistoryRow, Order, OrderItem, OrderStatus, OrderType, Passport } from '../types/db'
+
+// Паспортные колонки закрыты от чтения, поэтому "select *" использовать нельзя.
+const ORDER_COLS =
+  'id,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at'
+const WITH_ITEMS = `${ORDER_COLS},order_items(*)`
+
+export interface NewOrderInput {
+  type: OrderType
+  customer_name: string
+  phone: string
+  passport_series: string
+  passport_number: string
+  employee_id: string
+  requires_pb: boolean
+  sketch_type: 'photo' | 'blank'
+  sketch_path: string | null
+  prepayment: number
+  due_date: string
+}
+
+export async function createOrder(order: NewOrderInput, items: OrderItem[]) {
+  const { data, error } = await supabase.rpc('create_order', { p_order: order, p_items: items })
+  if (error) throw error
+  return data as { id: string; number: string }
+}
+
+export async function listOrders(o: { statuses: OrderStatus[]; search?: string; type?: OrderType | '' }) {
+  let q = supabase
+    .from('orders')
+    .select(WITH_ITEMS)
+    .in('status', o.statuses)
+    .order('created_at', { ascending: false })
+    .limit(300)
+  if (o.type) q = q.eq('type', o.type)
+  const s = (o.search ?? '').replace(/[,()%*\\]/g, ' ').trim()
+  if (s) q = q.or(`customer_name.ilike.%${s}%,phone.ilike.%${s}%,number.ilike.%${s}%`)
+  const { data, error } = await q
+  if (error) throw error
+  return data as unknown as Order[]
+}
+
+export async function listPbBatch(includePrinted: boolean) {
+  let q = supabase
+    .from('orders')
+    .select(WITH_ITEMS)
+    .eq('type', 'custom')
+    .eq('requires_pb', true)
+    .neq('status', 'refused')
+    .order('created_at', { ascending: true })
+  if (!includePrinted) q = q.is('pb_printed_at', null)
+  const { data, error } = await q
+  if (error) throw error
+  return data as unknown as Order[]
+}
+
+export async function getOrder(id: string) {
+  const { data, error } = await supabase.from('orders').select(WITH_ITEMS).eq('id', id).single()
+  if (error) throw error
+  return data as unknown as Order
+}
+
+export async function findOrderByNumber(number: string) {
+  const { data, error } = await supabase.from('orders').select('id,number').eq('number', number).maybeSingle()
+  if (error) throw error
+  return data as { id: string; number: string } | null
+}
+
+export async function listHistory(orderId: string) {
+  const { data, error } = await supabase
+    .from('order_history')
+    .select('*')
+    .eq('order_id', orderId)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return data as HistoryRow[]
+}
+
+export async function changeStatus(orderId: string, status: OrderStatus, employeeId: string | null) {
+  const { error } = await supabase.rpc('change_order_status', {
+    p_order_id: orderId,
+    p_status: status,
+    p_employee_id: employeeId,
+  })
+  if (error) throw error
+}
+
+export async function getPassport(orderId: string): Promise<Passport> {
+  const { data, error } = await supabase.rpc('get_passport', { p_order_id: orderId })
+  if (error) throw error
+  const row = (data as Passport[] | null)?.[0]
+  return row ?? { series: null, number: null }
+}
+
+export async function markPbPrinted(ids: string[]) {
+  const { error } = await supabase.from('orders').update({ pb_printed_at: new Date().toISOString() }).in('id', ids)
+  if (error) throw error
+}
+
+export async function uploadSketch(file: File): Promise<string> {
+  const blob = await compressImage(file)
+  const path = `sketches/${crypto.randomUUID()}.jpg`
+  const { error } = await supabase.storage.from('orders').upload(path, blob, { contentType: 'image/jpeg' })
+  if (error) throw error
+  return path
+}
+
+export async function getSketchUrl(path: string): Promise<string | null> {
+  const { data, error } = await supabase.storage.from('orders').createSignedUrl(path, 3600)
+  if (error) return null
+  return data.signedUrl
+}
+
+export async function getStats() {
+  const { data, error } = await supabase.from('orders').select('status,due_date').in('status', ['in_progress', 'ready'])
+  if (error) throw error
+  const today = todayISO()
+  let inProgress = 0, ready = 0, overdue = 0
+  for (const r of data ?? []) {
+    if (r.status === 'ready') ready++
+    else {
+      inProgress++
+      if (r.due_date && r.due_date < today) overdue++
+    }
+  }
+  return { inProgress, ready, overdue }
+}

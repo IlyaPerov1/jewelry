@@ -1,0 +1,26 @@
+@page { size: A4; margin: 10mm; }
+
+.bo { font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; color: #000; line-height: 1.25; }
+.bo * { box-sizing: border-box; }
+.bo table { border-collapse: collapse; width: 100%; }
+.bo th, .bo td { border: 1px solid #000; padding: 2px 5px; vertical-align: top; }
+.bo th { font-weight: bold; text-align: center; }
+.bo .num { text-align: right; white-space: nowrap; }
+.bo .sign { display: flex; justify-content: space-between; gap: 16mm; margin-top: 7mm; }
+.bo .sign > div { flex: 1; border-top: 1px solid #000; padding-top: 1mm; font-size: 8.5pt; text-align: center; }
+.bo .copy-label { font-size: 8.5pt; font-style: italic; text-align: right; }
+
+/* один лист A4 = одна страница */
+.bo-page { page-break-after: always; break-after: page; }
+.bo-page:last-child { page-break-after: auto; break-after: auto; }
+
+/* БО-3: два экземпляра на одном листе A4, разделённых линией отреза */
+.bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; }
+.bo-half + .bo-half { border-top: 1px dashed #000; padding-top: 5mm; }
+
+.bo-sketch { border: 1px solid #000; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.bo-sketch img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+@media print {
+  html, body { background: #fff !important; }
+}
