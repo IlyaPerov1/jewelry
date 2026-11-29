@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { listOrders } from '../api/orders'
+import { applyStatus } from '../lib/orderActions'
+import { dateRu, itemsTotal, money, todayISO } from '../lib/format'
+import { TYPE_LABEL, type Order, type OrderStatus, type OrderType } from '../types/db'
+import StatusBadge from './StatusBadge'
+
+export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
+  const [orders, setOrders] = useState<Order[]>([])
+  const [search, setSearch] = useState('')
+  const [debounced, setDebounced] = useState('')
+  const [type, setType] = useState<OrderType | ''>('')
+  const [status, setStatus] = useState<OrderStatus | ''>('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search), 300)
+    return () => clearTimeout(t)
+  }, [search])
+
+  const statuses: OrderStatus[] = status
+    ? [status]
+    : mode === 'active'
+      ? ['in_progress', 'ready']
+      : ['issued', 'refused']
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setOrders(await listOrders({ statuses, search: debounced, type }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка загрузки')
+    } finally {
+      setLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, status, debounced, type])
+
+  useEffect(() => { load() }, [load])
+
+  async function change(o: Order, s: OrderStatus) {
+    if (s === 'refused' && !window.confirm(`Отметить заказ ${o.number} как «Отказ»?`)) return
+    try {
+      await applyStatus(o, s)
+      load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось сменить статус')
+    }
+  }
+
+  const today = todayISO()
+  const statusOptions: OrderStatus[] = mode === 'active' ? ['in_progress', 'ready'] : ['issued', 'refused']
+  const names: Record<OrderStatus, string> = { in_progress: 'В работе', ready: 'Готов', issued: 'Выдан', refused: 'Отказ' }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">{mode === 'active' ? 'В работе' : 'Архив'}</h1>
+      <div className="grid gap-3 md:grid-cols-4">
+        <input className="input md:col-span-2" placeholder="Поиск: ФИО, телефон или номер" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className="input" value={type} onChange={(e) => setType(e.target.value as OrderType | '')}>
+          <option value="">Все типы</option>
+          <option value="repair">Ремонт</option>
+          <option value="custom">Изготовление</option>
+        </select>
+        <select className="input" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus | '')}>
+          <option value="">Все статусы</option>
+          {statusOptions.map((s) => <option key={s} value={s}>{names[s]}</option>)}
+        </select>
+      </div>
+
+      {error && <p className="rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
+      {loading && <p className="text-ink-soft">Загрузка…</p>}
+      {!loading && orders.length === 0 && <p className="text-ink-soft">Заказов нет.</p>}
+
+      <div className="space-y-3">
+        {orders.map((o) => {
+          const overdue = o.status === 'in_progress' && o.due_date && o.due_date < today
+          return (
+            <div key={o.id} className="card flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <Link to={`/order/${o.id}`} className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold">{o.number}</span>
+                  <StatusBadge status={o.status} />
+                  <span className="text-xs text-ink-soft">{TYPE_LABEL[o.type]}</span>
+                  {o.requires_pb && <span className="text-xs font-semibold text-brass">ПБ</span>}
+                  {overdue && <span className="text-xs font-semibold text-danger">Просрочен</span>}
+                </div>
+                <div className="mt-1 truncate">{o.customer_name} · {o.phone}</div>
+                <div className="truncate text-sm text-ink-soft">
+                  {(o.order_items ?? []).map((i) => i.name).join(', ')} — {money(itemsTotal(o.order_items ?? []))}
+                  {o.due_date ? ` · срок ${dateRu(o.due_date)}` : ''}
+                </div>
+              </Link>
+              <div className="flex gap-2">
+                {o.status === 'in_progress' && <button className="btn-primary" onClick={() => change(o, 'ready')}>Готов</button>}
+                {o.status === 'ready' && <button className="btn-primary" onClick={() => change(o, 'issued')}>Выдан</button>}
+                {(o.status === 'in_progress' || o.status === 'ready') && (
+                  <button className="btn-danger" onClick={() => change(o, 'refused')}>Отказ</button>
+                )}
+                {(o.status === 'issued' || o.status === 'refused') && (
+                  <button className="btn-ghost" onClick={() => change(o, 'in_progress')}>Вернуть в работу</button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
