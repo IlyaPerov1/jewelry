@@ -11,3 +11,44 @@ export const itemsTotal = (items: { price: number }[]) =>
 
 // Сегодняшняя дата в формате YYYY-MM-DD по локальному времени
 export const todayISO = () => new Date().toLocaleDateString('sv-SE')
+
+// Сумма прописью: 1500 → «Одна тысяча пятьсот рублей 00 коп.»
+const U = ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять', 'десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать', 'пятнадцать', 'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать']
+const UF = ['', 'одна', 'две']
+const T = ['', '', 'двадцать', 'тридцать', 'сорок', 'пятьдесят', 'шестьдесят', 'семьдесят', 'восемьдесят', 'девяносто']
+const H = ['', 'сто', 'двести', 'триста', 'четыреста', 'пятьсот', 'шестьсот', 'семьсот', 'восемьсот', 'девятьсот']
+
+function plural(n: number, f: [string, string, string]) {
+  const m = n % 100
+  if (m >= 11 && m <= 19) return f[2]
+  const d = n % 10
+  if (d === 1) return f[0]
+  if (d >= 2 && d <= 4) return f[1]
+  return f[2]
+}
+function triple(n: number, fem: boolean) {
+  const w: string[] = [H[Math.floor(n / 100)]]
+  const r = n % 100
+  if (r < 20) w.push(fem && r < 3 ? UF[r] : U[r])
+  else {
+    w.push(T[Math.floor(r / 10)])
+    const u = r % 10
+    w.push(fem && u < 3 ? UF[u] : U[u])
+  }
+  return w.filter(Boolean).join(' ')
+}
+export function rublesInWords(value: number) {
+  const rub = Math.floor(value)
+  const kop = Math.round((value - rub) * 100)
+  const mill = Math.floor(rub / 1_000_000)
+  const th = Math.floor(rub / 1000) % 1000
+  const rest = rub % 1000
+  const parts: string[] = []
+  if (mill) parts.push(triple(mill, false), plural(mill, ['миллион', 'миллиона', 'миллионов']))
+  if (th) parts.push(triple(th, true), plural(th, ['тысяча', 'тысячи', 'тысяч']))
+  if (rest) parts.push(triple(rest, false))
+  if (rub === 0) parts.push('ноль')
+  parts.push(plural(rub, ['рубль', 'рубля', 'рублей']))
+  const s = parts.filter(Boolean).join(' ')
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)} ${String(kop).padStart(2, '0')} коп.`
+}

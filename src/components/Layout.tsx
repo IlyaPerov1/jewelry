@@ -10,7 +10,7 @@ export default function Layout() {
     { to: '/', label: 'Главная', end: true },
     { to: '/active', label: 'В работе' },
     { to: '/archive', label: 'Архив' },
-    ...(mobile ? [{ to: '/scan', label: 'Сканер' }] : [{ to: '/pb', label: 'Партия ПБ' }]),
+    ...(mobile ? [{ to: '/scan', label: 'Сканер' }] : [{ to: '/pb', label: 'Партия пробирной палаты' }]),
     { to: '/settings', label: 'Настройки' },
   ]
   const cls = ({ isActive }: { isActive: boolean }) =>

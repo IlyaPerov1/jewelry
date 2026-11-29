@@ -56,7 +56,7 @@ export default function OrderPage() {
   const items = order.order_items ?? []
   const total = itemsTotal(items)
   const labels = order.requires_pb
-    ? ['Экземпляр заказчика', 'Экземпляр мастерской', 'Для ПБ']
+    ? ['Экземпляр заказчика', 'Экземпляр мастерской', 'Экземпляр пробирной палаты']
     : ['Экземпляр заказчика', 'Экземпляр мастерской']
 
   return (
@@ -69,7 +69,7 @@ export default function OrderPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold">{order.number}</h1>
               <StatusBadge status={order.status} />
-              {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется ПБ</span>}
+              {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется пробирная палата</span>}
             </div>
             <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · срок {dateRu(order.due_date)}</div>
             <div className="mt-3 text-lg font-semibold">{order.customer_name}</div>

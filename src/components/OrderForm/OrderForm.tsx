@@ -121,7 +121,7 @@ export default function OrderForm({ type }: { type: OrderType }) {
         {type === 'custom' && (
           <label className="mt-4 flex items-center gap-2 text-base">
             <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={requiresPb} onChange={(e) => setRequiresPb(e.target.checked)} />
-            Требуется ПБ
+            Требуется пробирная палата
           </label>
         )}
       </section>

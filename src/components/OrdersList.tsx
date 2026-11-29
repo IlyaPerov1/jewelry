@@ -85,7 +85,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                   <span className="font-bold">{o.number}</span>
                   <StatusBadge status={o.status} />
                   <span className="text-xs text-ink-soft">{TYPE_LABEL[o.type]}</span>
-                  {o.requires_pb && <span className="text-xs font-semibold text-brass">ПБ</span>}
+                  {o.requires_pb && <span className="text-xs font-semibold text-brass">Пробирная палата</span>}
                   {overdue && <span className="text-xs font-semibold text-danger">Просрочен</span>}
                 </div>
                 <div className="mt-1 truncate">{o.customer_name} · {o.phone}</div>

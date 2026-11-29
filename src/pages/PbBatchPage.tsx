@@ -56,7 +56,7 @@ export default function PbBatchPage() {
       // даём React отрисовать формы и QR-коды, затем открываем печать
       await new Promise((r) => setTimeout(r, 800))
       window.print()
-      if (window.confirm('Отметить эти заказы как напечатанные для ПБ?')) {
+      if (window.confirm('Отметить эти заказы как напечатанные для пробирной палаты?')) {
         await markPbPrinted(chosen.map((o) => o.id))
         await load()
       }
@@ -71,7 +71,7 @@ export default function PbBatchPage() {
   if (mobile) {
     return (
       <div className="card">
-        <p>Партия ПБ доступна только на компьютере.</p>
+        <p>Партия пробирной палаты доступна только на компьютере.</p>
         <Link to="/" className="btn-ghost mt-3">На главную</Link>
       </div>
     )
@@ -82,8 +82,8 @@ export default function PbBatchPage() {
   return (
     <>
       <div className="print:hidden space-y-4">
-        <h1 className="text-2xl font-bold">Партия ПБ</h1>
-        <p className="text-ink-soft">Заказы на изготовление с отметкой «Требуется ПБ». Выберите нужные и напечатайте по одной копии «Для ПБ».</p>
+        <h1 className="text-2xl font-bold">Партия пробирной палаты</h1>
+        <p className="text-ink-soft">Заказы на изготовление с отметкой «Требуется пробирная палата». Выберите нужные и напечатайте по одной копии «Экземпляр пробирной палаты».</p>
 
         <div className="flex flex-wrap items-center gap-4">
           <button className="btn-primary" disabled={busy || selected.size === 0} onClick={printSelected}>
@@ -122,7 +122,7 @@ export default function PbBatchPage() {
             order={p.order}
             passport={p.passport}
             employeeName={empName(p.order.employee_id)}
-            label="Для ПБ"
+            label="Экземпляр пробирной палаты"
             sketchUrl={p.sketchUrl}
           />
         ))}
