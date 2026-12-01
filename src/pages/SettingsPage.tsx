@@ -10,7 +10,8 @@ export default function SettingsPage() {
   const [address, setAddress] = useState('')
   const [hours, setHours] = useState('')
   const [sms, setSms] = useState('')
-  const [orderStart, setOrderStart] = useState('')
+  const [startRepair, setStartRepair] = useState('')
+  const [startCustom, setStartCustom] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
@@ -22,7 +23,8 @@ export default function SettingsPage() {
       setAddress(String(s.address ?? ''))
       setHours(String(s.work_hours ?? ''))
       setSms(String(s.sms_template ?? ''))
-      setOrderStart(String(s.order_start ?? '1'))
+      setStartRepair(String(s.order_start_repair ?? s.order_start ?? '1'))
+      setStartCustom(String(s.order_start_custom ?? s.order_start ?? '1'))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка загрузки')
     }
@@ -82,16 +84,21 @@ export default function SettingsPage() {
           <label className="label">Время работы</label>
           <input className="input" value={hours} onChange={(e) => setHours(e.target.value)} />
         </div>
-        <div>
-          <label className="label">Счёт наряд-заказов начинается с</label>
-          <input
-            className="input md:max-w-xs" inputMode="numeric" placeholder="007566"
-            value={orderStart} onChange={(e) => setOrderStart(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-          <p className="mt-1 text-xs text-ink-soft">
-            Номера идут дальше сами: {String(Number(orderStart) || 1).padStart(6, '0')}, {String((Number(orderStart) || 1) + 1).padStart(6, '0')}… Формат всегда 6 цифр.
-          </p>
-        </div>
+        {([
+          ['Счёт квитанций на ремонт (БО-3) начинается с', startRepair, setStartRepair],
+          ['Счёт наряд-заказов на изготовление (БО-10) начинается с', startCustom, setStartCustom],
+        ] as const).map(([label, value, setValue]) => (
+          <div key={label}>
+            <label className="label">{label}</label>
+            <input
+              className="input md:max-w-xs" inputMode="numeric" placeholder="009619"
+              value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+            <p className="mt-1 text-xs text-ink-soft">
+              Дальше номера идут сами: {String(Number(value) || 1).padStart(6, '0')}, {String((Number(value) || 1) + 1).padStart(6, '0')}… Всегда 6 цифр.
+            </p>
+          </div>
+        ))}
         <div>
           <label className="label">Шаблон SMS (номер заказа подставится вместо {'{number}'})</label>
           <textarea className="input" rows={3} value={sms} onChange={(e) => setSms(e.target.value)} />
@@ -102,7 +109,8 @@ export default function SettingsPage() {
             await setSetting('address', address)
             await setSetting('work_hours', hours)
             await setSetting('sms_template', sms)
-            await setSetting('order_start', Math.max(1, Number(orderStart) || 1))
+            await setSetting('order_start_repair', Math.max(1, Number(startRepair) || 1))
+            await setSetting('order_start_custom', Math.max(1, Number(startCustom) || 1))
           }, 'Настройки сохранены')}
         >
           Сохранить

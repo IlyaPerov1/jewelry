@@ -33,7 +33,7 @@ export default function ScanPage() {
         className="flex gap-2"
         onSubmit={(e) => { e.preventDefault(); if (manual.trim()) { busy.current = false; open(manual) } }}
       >
-        <input className="input" placeholder="Или введите номер: 2026-0001" value={manual} onChange={(e) => setManual(e.target.value)} />
+        <input className="input" placeholder="Или введите номер: 009619" value={manual} onChange={(e) => setManual(e.target.value)} />
         <button className="btn-primary">Найти</button>
       </form>
     </div>

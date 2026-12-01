@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createOrder, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
+import { createOrder, setWorks, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
 import { listEmployees } from '../../api/employees'
 import { dateRu, formatPhone, itemsTotal, money, nextPhone, phoneComplete, rublesInWords } from '../../lib/format'
 import type { Employee, Order, OrderMaterial, OrderType, OrderWork, Passport } from '../../types/db'
@@ -12,7 +12,7 @@ const emptyMaterial = (): OrderMaterial => ({
   name: '', description: '', proba: '', weight_actual: null, weight_converted: null, stones_weight: null,
   issued_with_stone: null, issued_without_stone: null, metal_rest: null, used_on_item: null, losses: null,
 })
-const emptyWork = (): OrderWork => ({ name: '', proba: '', price_list_no: '', price: 0 })
+const emptyWork = (): OrderWork => ({ name: '', proba: '', price_list_no: '', price: 0, weight: null, used_weight: null, used_sum: null })
 
 function Txt({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
   return <input className="rt-input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
@@ -53,7 +53,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [materials, setMaterials] = useState<OrderMaterial[]>(
     o?.order_materials?.length ? o.order_materials.map((m) => ({ ...m })) : [emptyMaterial()],
   )
-  const [works, setWorks] = useState<OrderWork[]>(
+  const [works, setWorks_] = useState<OrderWork[]>(
     o?.order_works?.length ? o.order_works.map((w) => ({ ...w })) : [emptyWork()],
   )
   const [sketchMode, setSketchMode] = useState<'photo' | 'blank'>(o?.sketch_path ? 'photo' : 'blank')
@@ -75,7 +75,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const total = itemsTotal(works)
   const rest = Math.max(0, total - (prepayment || 0))
   const setM = (i: number, patch: Partial<OrderMaterial>) => setMaterials((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)))
-  const setW = (i: number, patch: Partial<OrderWork>) => setWorks((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+  const setW = (i: number, patch: Partial<OrderWork>) => setWorks_((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)))
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -84,9 +84,12 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
     if (!phoneComplete(phone)) return setError('Введите телефон полностью')
     if (!employeeId) return setError('Выберите приёмщика (ответственного сотрудника)')
 
-    const cleanM = materials.filter((m) =>
-      m.name.trim() || m.description?.trim() || m.proba?.trim() || m.weight_actual != null || m.weight_converted != null || m.stones_weight != null)
-    const cleanW = works.filter((w) => w.name.trim() || w.price)
+    const repair = type === 'repair'
+    const cleanM = repair
+      ? o?.order_materials ?? [] // у ремонта строк металла нет; старые не трогаем
+      : materials.filter((m) =>
+          m.name.trim() || m.description?.trim() || m.proba?.trim() || m.weight_actual != null || m.weight_converted != null || m.stones_weight != null)
+    const cleanW = works.filter((w) => w.name.trim() || w.price || (repair && w.weight != null))
     if (cleanM.length === 0 && cleanW.length === 0) return setError('Заполните хотя бы одну строку металла или работ')
     if (total > 0 && prepayment > total) return setError('Предоплата больше итоговой суммы')
 
@@ -116,9 +119,11 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
 
       if (edit && o) {
         await updateOrder(o.id, base, cleanM, cleanW)
+        if (repair) await setWorks(o.id, cleanW)
         nav(`/order/${o.id}`)
       } else {
         const res = await createOrder({ ...base, type }, cleanM, cleanW, comment)
+        if (repair) await setWorks(res.id, cleanW)
         nav(`/order/${res.id}`)
       }
     } catch (err) {
@@ -127,7 +132,8 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
     }
   }
 
-  const title = type === 'custom' ? 'НАРЯД-ЗАКАЗ' : 'КВИТАНЦИЯ НА РЕМОНТ'
+  const repairForm = type === 'repair'
+  const title = repairForm ? 'КВИТАНЦИЯ' : 'НАРЯД-ЗАКАЗ'
   const headDate = dateRu(o ? o.created_at : new Date().toISOString())
 
   return (
@@ -140,7 +146,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
               <b className="text-lg">ИП Перов Илья Андреевич</b>
               <div>ИНН 325003569395, ОГРН 313325611600139</div>
               <div>г. Брянск, ул. Емлютина, 37</div>
-              <div>Тел.: 8 (900) 374-11-77</div>
+              <div>Тел.: 8 (900) 374-11-77{repairForm && ', Viber WhatsApp 8 (910) 337-65-51'}</div>
             </div>
             <Field label={`Актуальная цена металла на ${headDate}:`}>
               <input className="rt-line flex-1" value={metalPrice} onChange={(e) => setMetalPrice(e.target.value)} />
@@ -148,6 +154,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
             <h1 className="mt-4 text-2xl font-bold">
               {title} № <span className="text-ink-soft">{o ? o.number : 'присваивается при сохранении'}</span>
             </h1>
+            {repairForm && <div className="text-sm font-semibold text-ink-soft">Серия СР</div>}
             <Field label="Заказчик">
               <input className="rt-line flex-1 text-lg" value={customer} onChange={(e) => setCustomer(e.target.value)} />
             </Field>
@@ -167,16 +174,22 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
 
           <div>
             <div className="mb-1 text-right text-xs text-ink-soft">
-              Утверждено Минфином России<br />письмо от 20.04.95г. № 16-00-30-33
+              {repairForm ? <>1 экз. Квитанция<br />2 экз. Копия квитанции</> : <>Утверждено Минфином России<br />письмо от 20.04.95г. № 16-00-30-33</>}
             </div>
             <table className="rt">
               <tbody>
-                <tr><td className="px-2 py-1.5">Форма <b>БО-10</b> по ОКУД</td><td className="px-2 text-center font-bold">0790028</td></tr>
-                <tr><td className="px-2 py-1.5">Подразделение</td><td><Txt value={division} onChange={setDivision} /></td></tr>
-                <tr><td className="px-2 py-1.5">Код услуги</td><td><Txt value={serviceCode} onChange={setServiceCode} /></td></tr>
+                {repairForm ? (
+                  <tr><td className="px-2 py-1.5">Форма</td><td className="px-2 text-center font-bold">БО-3</td></tr>
+                ) : (
+                  <>
+                    <tr><td className="px-2 py-1.5">Форма <b>БО-10</b> по ОКУД</td><td className="px-2 text-center font-bold">0790028</td></tr>
+                    <tr><td className="px-2 py-1.5">Подразделение</td><td><Txt value={division} onChange={setDivision} /></td></tr>
+                    <tr><td className="px-2 py-1.5">Код услуги</td><td><Txt value={serviceCode} onChange={setServiceCode} /></td></tr>
+                  </>
+                )}
                 <tr><td className="px-2 py-1.5">Дата приема заказа</td><td className="px-2 text-center">{headDate}</td></tr>
                 <tr>
-                  <td className="px-2 py-1.5">Дата выполнения</td>
+                  <td className="px-2 py-1.5">{repairForm ? 'Дата исполн.' : 'Дата выполнения'}</td>
                   <td><input className="rt-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></td>
                 </tr>
               </tbody>
@@ -185,6 +198,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         </div>
 
         {/* ---------- Металл и камни ---------- */}
+        {!repairForm && (
         <div>
           {!showDone && (
             <p className="mb-1 text-xs text-ink-soft">
@@ -256,8 +270,79 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
             + Добавить строку
           </button>
         </div>
+        )}
 
         {/* ---------- Работы, оплата, эскиз ---------- */}
+        {repairForm ? (
+          <div className="space-y-4">
+            {!showDone && <p className="text-xs text-ink-soft">Серая графа («Израсходовано металла») заполняется позже, когда вы нажмёте «Готов».</p>}
+            <div className="overflow-x-auto">
+              <table className="rt" style={{ minWidth: 760 }}>
+                <colgroup>
+                  <col style={{ width: '38%' }} /><col style={{ width: '10%' }} /><col style={{ width: '11%' }} /><col style={{ width: '15%' }} />
+                  <col style={{ width: '11%' }} /><col style={{ width: '15%' }} /><col style={{ width: 32 }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th rowSpan={2}>Наименование работ, описание ценностей и дефектов</th>
+                    <th rowSpan={2}>Проба</th><th rowSpan={2}>Вес</th><th rowSpan={2}>Сумма</th>
+                    <th colSpan={2} className={showDone ? '' : 'rt-muted'}>Израсходовано металла</th>
+                    <th rowSpan={2} className="rt-x"></th>
+                  </tr>
+                  <tr><th className={showDone ? '' : 'rt-muted'}>Вес</th><th className={showDone ? '' : 'rt-muted'}>Сумма</th></tr>
+                </thead>
+                <tbody>
+                  {works.map((w, i) => (
+                    <tr key={w.id ?? `n${i}`}>
+                      <td><Txt value={w.name} onChange={(v) => setW(i, { name: v })} /></td>
+                      <td><Txt value={w.proba} onChange={(v) => setW(i, { proba: v })} /></td>
+                      <td><Num value={w.weight ?? null} onChange={(v) => setW(i, { weight: v })} /></td>
+                      <td><Num value={w.price || null} onChange={(v) => setW(i, { price: v ?? 0 })} /></td>
+                      {showDone ? (
+                        <>
+                          <td><Num value={w.used_weight ?? null} onChange={(v) => setW(i, { used_weight: v })} /></td>
+                          <td><Num value={w.used_sum ?? null} onChange={(v) => setW(i, { used_sum: v })} /></td>
+                        </>
+                      ) : (
+                        <><td className="rt-muted"></td><td className="rt-muted"></td></>
+                      )}
+                      <td className="rt-x">
+                        {works.length > 1 && (
+                          <button type="button" className="rt-x-btn" title="Удалить строку" onClick={() => setWorks_((r) => r.filter((_, k) => k !== i))}>×</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <button type="button" className="text-sm font-medium text-brand hover:underline" onClick={() => setWorks_((r) => [...r, emptyWork()])}>
+                + Добавить строку
+              </button>
+              <div className="rounded-md border-2 border-ink/70 px-4 py-2 font-bold">Итого: {money(total)}</div>
+            </div>
+            <div className="grid gap-5 lg:grid-cols-2">
+              <p className="text-xs text-ink-soft">В квитанции печатается согласие на рекламные SMS-рассылки с пустой клеткой для отметки заказчиком.</p>
+              <div className="space-y-3">
+                <div>
+                  <div className="label">Деньги в сумме получил (предоплата), ₽</div>
+                  <input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={prepayment || ''} onChange={(e) => setPrepayment(Number(e.target.value))} />
+                  {prepayment > 0 && <div className="mt-1 text-xs text-ink-soft">{rublesInWords(prepayment)}</div>}
+                  <div className="mt-1 text-sm">К доплате: <b>{money(rest)}</b></div>
+                </div>
+                <div>
+                  <div className="label">Приёмщик</div>
+                  <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+                    <option value="">Выберите сотрудника</option>
+                    {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                  </select>
+                  {employees.length === 0 && <p className="mt-1 text-xs text-danger">Сначала добавьте сотрудников в «Настройках».</p>}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr_1fr]">
           <div>
             <table className="rt">
@@ -277,7 +362,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                     <td><Num value={w.price || null} onChange={(v) => setW(i, { price: v ?? 0 })} /></td>
                     <td className="rt-x">
                       {works.length > 1 && (
-                        <button type="button" className="rt-x-btn" title="Удалить строку" onClick={() => setWorks((r) => r.filter((_, k) => k !== i))}>×</button>
+                        <button type="button" className="rt-x-btn" title="Удалить строку" onClick={() => setWorks_((r) => r.filter((_, k) => k !== i))}>×</button>
                       )}
                     </td>
                   </tr>
@@ -289,7 +374,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                 </tr>
               </tbody>
             </table>
-            <button type="button" className="mt-2 text-sm font-medium text-brand hover:underline" onClick={() => setWorks((r) => [...r, emptyWork()])}>
+            <button type="button" className="mt-2 text-sm font-medium text-brand hover:underline" onClick={() => setWorks_((r) => [...r, emptyWork()])}>
               + Добавить работу
             </button>
           </div>
@@ -325,6 +410,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
             <SketchBlock mode={sketchMode} file={sketchFile} existingUrl={edit?.sketchUrl} onMode={setSketchMode} onFile={setSketchFile} />
           </div>
         </div>
+        )}
       </div>
 
       {!edit && (

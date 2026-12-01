@@ -6,7 +6,7 @@ import {
 import { listEmployees } from '../api/employees'
 import { applyStatus } from '../lib/orderActions'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { dateRu, dateTimeRu, itemsTotal, money } from '../lib/format'
+import { dateRu, dateTimeRu, itemsTotal, money, qrValue } from '../lib/format'
 import {
   STATUS_LABEL, TYPE_LABEL,
   type Employee, type HistoryRow, type Order, type OrderComment, type OrderStatus, type Passport,
@@ -111,10 +111,10 @@ export default function OrderPage() {
               <div className="text-sm text-ink-soft">Цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>
             )}
           </div>
-          <Qr value={order.number} size={112} />
+          <Qr value={qrValue(order)} size={112} />
         </div>
 
-        <div className="card">
+        <div className={`card ${order.type === 'repair' ? 'hidden' : ''}`}>
           <h2 className="h-section">Металл и камни</h2>
           {materials.length === 0 && <p className="text-sm text-ink-soft">—</p>}
           <div className="space-y-3">
@@ -149,7 +149,7 @@ export default function OrderPage() {
                 <div>
                   <div className="font-medium">{w.name || '—'}</div>
                   <div className="text-sm text-ink-soft">
-                    {[w.proba && `заданная проба ${w.proba}`, w.price_list_no && `позиция ${w.price_list_no}`].filter(Boolean).join(' · ')}
+                    {[w.proba && `проба ${w.proba}`, w.weight != null && `вес ${w.weight} г`, w.price_list_no && `позиция ${w.price_list_no}`, w.used_weight != null && `израсходовано ${w.used_weight} г`, w.used_sum != null && `на сумму ${w.used_sum}`].filter(Boolean).join(' · ')}
                   </div>
                 </div>
                 <div className="whitespace-nowrap">{money(w.price)}</div>

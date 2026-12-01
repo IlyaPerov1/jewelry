@@ -1,69 +1,101 @@
 import Qr from '../Qr'
-import Requisites from './Requisites'
-import { dateRu, itemsTotal, money } from '../../lib/format'
+import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order } from '../../types/db'
 
-const LABELS = ['Экземпляр заказчика', 'Экземпляр мастерской']
+const COPIES = ['1 экз. Квитанция', '2 экз. Копия квитанции']
 const n = (v: number | null | undefined) => (v == null ? '' : v)
+const CONSENT =
+  'Даю свое согласие на получение рекламно-информационных рассылок посредством SMS-сервисов с возможностью отписаться от нее в любой момент, на передачу данных третьим лицам, поскольку подтверждения наличия такого согласия может потребовать оператор сотовой связи или регулятор, согласие абонента на обработку персональных данных.'
 
-/** Форма БО-3 (ремонт): 2 экземпляра на одном листе A4. Вёрстка приблизительная — образца бланка пока нет.
- *  Комментарии к заказу в печать не попадают. */
+/** Форма БО-3 «Квитанция» (ремонт): 2 экземпляра на одном листе A4. Комментарии в печать не попадают. */
 export default function PrintReceiptBO3({ order, employeeName }: { order: Order; employeeName: string }) {
-  const materials = order.order_materials ?? []
   const works = order.order_works ?? []
   const total = itemsTotal(works)
+  const rows = Array.from({ length: Math.max(5, works.length) }, (_, i) => works[i])
   return (
     <div className="bo bo-page">
-      {LABELS.map((label) => (
-        <div className="bo-half" key={label} style={{ fontSize: '9.5pt' }}>
-          <div className="copy-label">{label}</div>
-          <Requisites />
-          <div style={{ textAlign: 'center', margin: '2mm 0', fontWeight: 'bold' }}>
-            КВИТАНЦИЯ № {order.number}
-            <div style={{ fontWeight: 'normal' }}>на приём ювелирных изделий в ремонт (форма БО-3)</div>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2mm' }}>
-            <div>
-              <div>Дата приёма: {dateRu(order.created_at)}, срок готовности: {dateRu(order.due_date)}</div>
-              <div>Заказчик: <b>{order.customer_name}</b>, тел. {order.phone}</div>
-              {order.address && <div>Адрес: {order.address}</div>}
+      {COPIES.map((copy) => (
+        <div className="bo-half" key={copy} style={{ fontSize: '8.5pt' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div style={{ lineHeight: 1.25 }}>
+              <div>ИП Перов Илья Андреевич</div>
+              <div>ИНН 325003569395 ОГРН 313325611600139</div>
+              <div>Адрес: г. Брянск, ул. Емлютина, 37</div>
+              <div><b>тел.: 8 (900) 374-11-77,</b></div>
+              <div><b>Viber WhatsApp 8 (910) 337-65-51</b></div>
               {order.metal_price && <div>Актуальная цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>}
             </div>
-            <Qr value={order.number} size={56} />
+            <div style={{ fontSize: '15pt', fontStyle: 'italic', fontWeight: 'bold', letterSpacing: 1 }}>мастерская Ювелирика</div>
+            <div style={{ textAlign: 'right', fontSize: '7.5pt' }}>
+              1 экз. Квитанция<br />2 экз. Копия квитанции
+              <div style={{ marginTop: '2mm', fontStyle: 'italic' }}>{copy}</div>
+            </div>
           </div>
-          <table>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', margin: '2mm 0' }}>
+            <div>
+              <b style={{ fontSize: '12pt' }}>КВИТАНЦИЯ № {order.number}</b>
+              <div><b>Серия СР</b></div>
+            </div>
+            <Qr value={qrValue(order)} size={44} />
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ textDecoration: 'underline', marginBottom: '1.5mm' }}>Форма БО-3</div>
+              <div>Дата приема: <u>&nbsp;{dateRu(order.created_at)}&nbsp;</u></div>
+              <div>Дата исполн.: <u>&nbsp;{dateRu(order.due_date)}&nbsp;</u></div>
+            </div>
+          </div>
+
+          <div className="b10-line" style={{ fontSize: '10pt', marginTop: 0 }}><span className="b10-lab">Заказчик</span><span className="b10-fill">{order.customer_name}</span></div>
+          <div className="b10-line" style={{ fontSize: '10pt' }}><span className="b10-lab">Адрес</span><span className="b10-fill">{order.address}</span></div>
+          <div className="b10-line" style={{ fontSize: '10pt', marginBottom: '2mm' }}><span className="b10-lab">Телефон</span><span className="b10-fill">{order.phone}</span></div>
+
+          <table style={{ tableLayout: 'fixed' }}>
+            <colgroup>
+              <col style={{ width: '38%' }} /><col style={{ width: '9%' }} /><col style={{ width: '10%' }} /><col style={{ width: '15%' }} />
+              <col style={{ width: '11%' }} /><col style={{ width: '17%' }} />
+            </colgroup>
             <thead>
-              <tr><th>№</th><th>Наименование металла и камней</th><th>Описание и дефекты</th><th>Проба</th><th>Вес, г</th></tr>
+              <tr>
+                <th rowSpan={2}>Наименование работ, описание ценностей и дефектов</th>
+                <th rowSpan={2}>Проба</th><th rowSpan={2}>Вес</th><th rowSpan={2}>Сумма</th>
+                <th colSpan={2}>Израсходовано металла</th>
+              </tr>
+              <tr><th>Вес</th><th>Сумма</th></tr>
             </thead>
             <tbody>
-              {materials.map((m, i) => (
-                <tr key={i}>
-                  <td style={{ textAlign: 'center' }}>{i + 1}</td>
-                  <td>{m.name}</td>
-                  <td>{m.description}</td>
-                  <td style={{ textAlign: 'center' }}>{m.proba}</td>
-                  <td className="num">{n(m.weight_actual)}</td>
+              {rows.map((w, i) => (
+                <tr key={i} style={{ height: '5.6mm' }}>
+                  <td>{w?.name}</td>
+                  <td style={{ textAlign: 'center' }}>{w?.proba}</td>
+                  <td className="num">{n(w?.weight)}</td>
+                  <td className="num">{w && w.price ? w.price.toFixed(2) : ''}</td>
+                  <td className="num">{n(w?.used_weight)}</td>
+                  <td className="num">{n(w?.used_sum)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <table style={{ marginTop: '2mm' }}>
-            <thead>
-              <tr><th>Наименование работ</th><th style={{ width: '18%' }}>Стоимость, ₽</th></tr>
-            </thead>
-            <tbody>
-              {works.map((w, i) => (
-                <tr key={i}><td>{w.name}</td><td className="num">{(w.price || 0).toFixed(2)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ marginTop: '1.5mm', textAlign: 'right' }}>
-            Итого: <b>{money(total)}</b> &nbsp; Предоплата: <b>{money(order.prepayment)}</b> &nbsp; К доплате:{' '}
-            <b>{money(Math.max(0, total - order.prepayment))}</b>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '1mm 0' }}>
+            <div style={{ border: '1.2px solid #000', padding: '0.5mm 3mm', fontWeight: 'bold', minWidth: '42mm' }}>
+              Итого: {total ? total.toFixed(2) : ''}
+            </div>
           </div>
-          <div className="sign">
-            <div>Принял: {employeeName} (подпись)</div>
-            <div>Заказчик (подпись)</div>
+
+          <div style={{ display: 'flex', gap: '6mm', alignItems: 'flex-start' }}>
+            <div style={{ flex: 1, display: 'flex', gap: '2mm', fontSize: '5.8pt', lineHeight: 1.2, textAlign: 'justify' }}>
+              <div style={{ width: '5mm', height: '5mm', border: '1.2px solid #000', flex: 'none', marginTop: '1mm' }} />
+              <div>{CONSENT}</div>
+            </div>
+            <div style={{ width: '70mm', fontSize: '8pt', textAlign: 'center' }}>
+              <div style={{ borderBottom: '1px solid #000', height: '5mm' }} />
+              <div>со стоимостью и условиями выполнения заказа согласен</div>
+              <div style={{ borderBottom: '1px solid #000', minHeight: '5mm', marginTop: '1mm' }}>
+                {order.prepayment > 0 ? rublesInWords(order.prepayment) : ''}
+              </div>
+              <div>деньги в сумме получил</div>
+              <div style={{ borderBottom: '1px solid #000', minHeight: '5mm', marginTop: '1mm' }}>{employeeName}</div>
+              <div>приемщик</div>
+            </div>
           </div>
         </div>
       ))}

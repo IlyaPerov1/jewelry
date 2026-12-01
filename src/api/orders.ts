@@ -57,6 +57,11 @@ export async function updateOrder(id: string, order: OrderInput, materials: Orde
   if (error) throw error
 }
 
+export async function setWorks(id: string, works: OrderWork[]) {
+  const { error } = await supabase.rpc('set_works', { p_order_id: id, p_works: works })
+  if (error) throw error
+}
+
 export async function completeOrder(id: string, materials: OrderMaterial[]) {
   const { error } = await supabase.rpc('complete_order', { p_order_id: id, p_materials: materials })
   if (error) throw error
@@ -97,10 +102,15 @@ export async function getOrder(id: string) {
   return norm(data)
 }
 
-export async function findOrderByNumber(number: string) {
-  const { data, error } = await supabase.from('orders').select('id,number').eq('number', number).maybeSingle()
+// Принимает значение QR (R-009619 / Z-009619) или просто номер (009619 — берётся последний заказ с таким номером)
+export async function findOrderByNumber(text: string) {
+  const t = text.trim()
+  const m = /^([RZ])-(.+)$/i.exec(t)
+  let q = supabase.from('orders').select('id,number').eq('number', m ? m[2] : t)
+  if (m) q = q.eq('type', m[1].toUpperCase() === 'R' ? 'repair' : 'custom')
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(1)
   if (error) throw error
-  return data as { id: string; number: string } | null
+  return (data?.[0] ?? null) as { id: string; number: string } | null
 }
 
 export async function listHistory(orderId: string) {

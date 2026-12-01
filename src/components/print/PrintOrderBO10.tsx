@@ -1,5 +1,5 @@
 import Qr from '../Qr'
-import { dateRu, itemsTotal, rublesInWords } from '../../lib/format'
+import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order, Passport } from '../../types/db'
 
 interface Props {
@@ -42,7 +42,7 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
           <Line label={`Актуальная цена металла на ${dateRu(order.created_at)}:`} value={order.metal_price} />
           <div className="b10-title">
             <span>НАРЯД-ЗАКАЗ № {order.number}</span>
-            <Qr value={order.number} size={52} />
+            <Qr value={qrValue(order)} size={52} />
           </div>
           <Line label="Заказчик" value={order.customer_name} />
           <Line label="Адрес" value={order.address} />

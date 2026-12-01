@@ -28,6 +28,9 @@ export interface OrderWork {
   proba: string | null
   price_list_no: string | null
   price: number
+  weight?: number | null       // БО-3: вес
+  used_weight?: number | null  // БО-3: израсходовано металла, вес
+  used_sum?: number | null     // БО-3: израсходовано металла, сумма
 }
 
 export interface OrderComment { id: string; order_id: string; text: string; created_at: string }
