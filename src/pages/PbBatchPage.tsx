@@ -106,7 +106,7 @@ export default function PbBatchPage() {
               <div className="flex-1">
                 <div className="font-semibold">{o.number} · {o.customer_name}</div>
                 <div className="text-sm text-ink-soft">
-                  {(o.order_items ?? []).map((i) => i.name).join(', ')} — {money(itemsTotal(o.order_items ?? []))} · {dateRu(o.created_at)}
+                  {(o.order_materials ?? []).map((i) => i.name).filter(Boolean).join(', ')} — {money(itemsTotal(o.order_works ?? []))} · {dateRu(o.created_at)}
                 </div>
               </div>
               {o.pb_printed_at && <span className="text-xs text-ink-soft">напечатано {dateRu(o.pb_printed_at)}</span>}

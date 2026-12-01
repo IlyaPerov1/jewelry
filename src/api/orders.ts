@@ -1,37 +1,71 @@
 import { supabase } from './supabase'
 import { compressImage } from '../lib/image'
 import { todayISO } from '../lib/format'
-import type { HistoryRow, Order, OrderItem, OrderStatus, OrderType, Passport } from '../types/db'
+import type {
+  HistoryRow, Order, OrderComment, OrderMaterial, OrderStatus, OrderType, OrderWork, Passport,
+} from '../types/db'
 
 // Паспортные колонки закрыты от чтения, поэтому "select *" использовать нельзя.
 const ORDER_COLS =
-  'id,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at'
-const WITH_ITEMS = `${ORDER_COLS},order_items(*)`
+  'id,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at'
+const WITH_ROWS = `${ORDER_COLS},order_materials(*),order_works(*)`
 
-export interface NewOrderInput {
-  type: OrderType
+const byPos = (a: { pos?: number }, b: { pos?: number }) => (a.pos ?? 0) - (b.pos ?? 0)
+function norm(o: unknown): Order {
+  const x = o as Order
+  return {
+    ...x,
+    order_materials: [...(x.order_materials ?? [])].sort(byPos),
+    order_works: [...(x.order_works ?? [])].sort(byPos),
+  }
+}
+
+export interface OrderInput {
   customer_name: string
   phone: string
-  passport_series: string
-  passport_number: string
+  address: string
+  division: string
+  service_code: string
+  metal_price: string
   employee_id: string
   requires_pb: boolean
   sketch_type: 'photo' | 'blank'
   sketch_path: string | null
   prepayment: number
   due_date: string
+  passport_series?: string // если ключа нет — паспорт не меняется
+  passport_number?: string
 }
 
-export async function createOrder(order: NewOrderInput, items: OrderItem[]) {
-  const { data, error } = await supabase.rpc('create_order', { p_order: order, p_items: items })
+export async function createOrder(
+  order: OrderInput & { type: OrderType },
+  materials: OrderMaterial[],
+  works: OrderWork[],
+  comment: string,
+) {
+  const { data, error } = await supabase.rpc('create_order', {
+    p_order: order, p_materials: materials, p_works: works, p_comment: comment || null,
+  })
   if (error) throw error
   return data as { id: string; number: string }
+}
+
+export async function updateOrder(id: string, order: OrderInput, materials: OrderMaterial[], works: OrderWork[]) {
+  const { error } = await supabase.rpc('update_order', {
+    p_order_id: id, p_order: order, p_materials: materials, p_works: works,
+  })
+  if (error) throw error
+}
+
+export async function completeOrder(id: string, materials: OrderMaterial[]) {
+  const { error } = await supabase.rpc('complete_order', { p_order_id: id, p_materials: materials })
+  if (error) throw error
 }
 
 export async function listOrders(o: { statuses: OrderStatus[]; search?: string; type?: OrderType | '' }) {
   let q = supabase
     .from('orders')
-    .select(WITH_ITEMS)
+    .select(WITH_ROWS)
     .in('status', o.statuses)
     .order('created_at', { ascending: false })
     .limit(300)
@@ -40,13 +74,13 @@ export async function listOrders(o: { statuses: OrderStatus[]; search?: string; 
   if (s) q = q.or(`customer_name.ilike.%${s}%,phone.ilike.%${s}%,number.ilike.%${s}%`)
   const { data, error } = await q
   if (error) throw error
-  return data as unknown as Order[]
+  return (data ?? []).map(norm)
 }
 
 export async function listPbBatch(includePrinted: boolean) {
   let q = supabase
     .from('orders')
-    .select(WITH_ITEMS)
+    .select(WITH_ROWS)
     .eq('type', 'custom')
     .eq('requires_pb', true)
     .neq('status', 'refused')
@@ -54,13 +88,13 @@ export async function listPbBatch(includePrinted: boolean) {
   if (!includePrinted) q = q.is('pb_printed_at', null)
   const { data, error } = await q
   if (error) throw error
-  return data as unknown as Order[]
+  return (data ?? []).map(norm)
 }
 
 export async function getOrder(id: string) {
-  const { data, error } = await supabase.from('orders').select(WITH_ITEMS).eq('id', id).single()
+  const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('id', id).single()
   if (error) throw error
-  return data as unknown as Order
+  return norm(data)
 }
 
 export async function findOrderByNumber(number: string) {
@@ -71,19 +105,31 @@ export async function findOrderByNumber(number: string) {
 
 export async function listHistory(orderId: string) {
   const { data, error } = await supabase
-    .from('order_history')
-    .select('*')
-    .eq('order_id', orderId)
-    .order('created_at', { ascending: true })
+    .from('order_history').select('*').eq('order_id', orderId).order('created_at', { ascending: true })
   if (error) throw error
   return data as HistoryRow[]
 }
 
+export async function listComments(orderId: string) {
+  const { data, error } = await supabase
+    .from('order_comments').select('*').eq('order_id', orderId).order('created_at', { ascending: true })
+  if (error) throw error
+  return data as OrderComment[]
+}
+
+export async function addComment(orderId: string, text: string) {
+  const { error } = await supabase.from('order_comments').insert({ order_id: orderId, text })
+  if (error) throw error
+}
+
+export async function deleteComment(id: string) {
+  const { error } = await supabase.from('order_comments').delete().eq('id', id)
+  if (error) throw error
+}
+
 export async function changeStatus(orderId: string, status: OrderStatus, employeeId: string | null) {
   const { error } = await supabase.rpc('change_order_status', {
-    p_order_id: orderId,
-    p_status: status,
-    p_employee_id: employeeId,
+    p_order_id: orderId, p_status: status, p_employee_id: employeeId,
   })
   if (error) throw error
 }

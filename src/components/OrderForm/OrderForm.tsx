@@ -1,153 +1,346 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createOrder, uploadSketch } from '../../api/orders'
+import { createOrder, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
 import { listEmployees } from '../../api/employees'
-import { itemsTotal, money } from '../../lib/format'
-import { TYPE_LABEL, type Employee, type OrderItem, type OrderType } from '../../types/db'
-import ItemsList, { emptyItem } from './ItemsList'
+import { dateRu, formatPhone, itemsTotal, money, nextPhone, phoneComplete, rublesInWords } from '../../lib/format'
+import type { Employee, Order, OrderMaterial, OrderType, OrderWork, Passport } from '../../types/db'
 import SketchBlock from './SketchBlock'
 
-export default function OrderForm({ type }: { type: OrderType }) {
+export interface EditInit { order: Order; passport: Passport | null; sketchUrl: string | null }
+
+const emptyMaterial = (): OrderMaterial => ({
+  name: '', description: '', proba: '', weight_actual: null, weight_converted: null, stones_weight: null,
+  issued_with_stone: null, issued_without_stone: null, metal_rest: null, used_on_item: null, losses: null,
+})
+const emptyWork = (): OrderWork => ({ name: '', proba: '', price_list_no: '', price: 0 })
+
+function Txt({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
+  return <input className="rt-input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+}
+function Num({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <input
+      className="rt-input text-right" type="number" step="0.01" min="0" inputMode="decimal"
+      value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+    />
+  )
+}
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-2 flex items-end gap-2">
+      <span className="shrink-0 text-base">{label}</span>
+      {children}
+    </div>
+  )
+}
+
+export default function OrderForm({ type, edit }: { type: OrderType; edit?: EditInit }) {
   const nav = useNavigate()
+  const o = edit?.order
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [customer, setCustomer] = useState('')
-  const [phone, setPhone] = useState('')
-  const [pSeries, setPSeries] = useState('')
-  const [pNumber, setPNumber] = useState('')
-  const [employeeId, setEmployeeId] = useState('')
-  const [dueDate, setDueDate] = useState('')
-  const [requiresPb, setRequiresPb] = useState(false)
-  const [items, setItems] = useState<OrderItem[]>([emptyItem()])
-  const [prepayment, setPrepayment] = useState(0)
-  const [sketchMode, setSketchMode] = useState<'photo' | 'blank'>('blank')
+  const [customer, setCustomer] = useState(o?.customer_name ?? '')
+  const [phone, setPhone] = useState(o ? formatPhone(o.phone) : '+7')
+  const [address, setAddress] = useState(o?.address ?? '')
+  const [pSeries, setPSeries] = useState(edit?.passport?.series ?? '')
+  const [pNumber, setPNumber] = useState(edit?.passport?.number ?? '')
+  const [division, setDivision] = useState(o?.division ?? '')
+  const [serviceCode, setServiceCode] = useState(o?.service_code ?? '')
+  const [metalPrice, setMetalPrice] = useState(o?.metal_price ?? '')
+  const [dueDate, setDueDate] = useState(o?.due_date ?? '')
+  const [employeeId, setEmployeeId] = useState(o?.employee_id ?? '')
+  const [requiresPb, setRequiresPb] = useState(o?.requires_pb ?? false)
+  const [prepayment, setPrepayment] = useState(o?.prepayment ?? 0)
+  const [materials, setMaterials] = useState<OrderMaterial[]>(
+    o?.order_materials?.length ? o.order_materials.map((m) => ({ ...m })) : [emptyMaterial()],
+  )
+  const [works, setWorks] = useState<OrderWork[]>(
+    o?.order_works?.length ? o.order_works.map((w) => ({ ...w })) : [emptyWork()],
+  )
+  const [sketchMode, setSketchMode] = useState<'photo' | 'blank'>(o?.sketch_path ? 'photo' : 'blank')
   const [sketchFile, setSketchFile] = useState<File | null>(null)
+  const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    listEmployees().then(setEmployees).catch((e) => setError(e.message))
-  }, [])
+    listEmployees().then((list) => {
+      // при редактировании ответственный мог быть удалён — оставляем его в списке
+      if (o?.employee_id && !list.some((e) => e.id === o.employee_id)) {
+        listEmployees(true).then((all) => setEmployees(all.filter((e) => e.id === o.employee_id || !e.deleted_at)))
+      } else setEmployees(list)
+    }).catch((e) => setError(e.message))
+  }, [o?.employee_id])
 
-  const total = itemsTotal(items)
+  const showDone = !!o && o.status !== 'in_progress' // графы выдачи доступны, когда заказ уже «Готов»
+  const total = itemsTotal(works)
   const rest = Math.max(0, total - (prepayment || 0))
+  const setM = (i: number, patch: Partial<OrderMaterial>) => setMaterials((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+  const setW = (i: number, patch: Partial<OrderWork>) => setWorks((r) => r.map((x, k) => (k === i ? { ...x, ...patch } : x)))
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
-    if (!customer.trim()) return setError('Укажите ФИО заказчика')
-    if (!phone.trim()) return setError('Укажите телефон')
-    if (!employeeId) return setError('Выберите ответственного сотрудника')
-    const clean = items.filter((i) => i.name.trim())
-    if (clean.length === 0) return setError('Добавьте хотя бы одно изделие с наименованием')
-    if (prepayment > total) return setError('Предоплата больше итоговой суммы')
+    if (!customer.trim()) return setError('Укажите заказчика')
+    if (!phoneComplete(phone)) return setError('Введите телефон полностью')
+    if (!employeeId) return setError('Выберите приёмщика (ответственного сотрудника)')
+
+    const cleanM = materials.filter((m) =>
+      m.name.trim() || m.description?.trim() || m.proba?.trim() || m.weight_actual != null || m.weight_converted != null || m.stones_weight != null)
+    const cleanW = works.filter((w) => w.name.trim() || w.price)
+    if (cleanM.length === 0 && cleanW.length === 0) return setError('Заполните хотя бы одну строку металла или работ')
+    if (total > 0 && prepayment > total) return setError('Предоплата больше итоговой суммы')
 
     setBusy(true)
     try {
-      let sketchPath: string | null = null
+      let sketchPath: string | null = sketchMode === 'photo' ? o?.sketch_path ?? null : null
       if (sketchMode === 'photo' && sketchFile) sketchPath = await uploadSketch(sketchFile)
-      const res = await createOrder(
-        {
-          type,
-          customer_name: customer.trim(),
-          phone: phone.trim(),
-          passport_series: pSeries.trim(),
-          passport_number: pNumber.trim(),
-          employee_id: employeeId,
-          requires_pb: type === 'custom' ? requiresPb : false,
-          sketch_type: sketchMode === 'photo' && sketchPath ? 'photo' : 'blank',
-          sketch_path: sketchPath,
-          prepayment: prepayment || 0,
-          due_date: dueDate,
-        },
-        clean,
-      )
-      nav(`/order/${res.id}`)
+
+      const base: OrderInput = {
+        customer_name: customer.trim(),
+        phone,
+        address: address.trim(),
+        division: division.trim(),
+        service_code: serviceCode.trim(),
+        metal_price: metalPrice.trim(),
+        employee_id: employeeId,
+        requires_pb: type === 'custom' ? requiresPb : false,
+        sketch_type: sketchPath ? 'photo' : 'blank',
+        sketch_path: sketchPath,
+        prepayment: prepayment || 0,
+        due_date: dueDate,
+      }
+      if (!edit || edit.passport) {
+        base.passport_series = pSeries.trim()
+        base.passport_number = pNumber.trim()
+      }
+
+      if (edit && o) {
+        await updateOrder(o.id, base, cleanM, cleanW)
+        nav(`/order/${o.id}`)
+      } else {
+        const res = await createOrder({ ...base, type }, cleanM, cleanW, comment)
+        nav(`/order/${res.id}`)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить заказ')
+      setError(err instanceof Error ? err.message : 'Не удалось сохранить')
       setBusy(false)
     }
   }
 
+  const title = type === 'custom' ? 'НАРЯД-ЗАКАЗ' : 'КВИТАНЦИЯ НА РЕМОНТ'
+  const headDate = dateRu(o ? o.created_at : new Date().toISOString())
+
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <h1 className="text-2xl font-bold">{type === 'repair' ? 'Новый ремонт' : 'Новый заказ на изготовление'}</h1>
-      <p className="-mt-3 text-sm text-ink-soft">Тип: {TYPE_LABEL[type]}</p>
-
-      <section className="card">
-        <h2 className="h-section">Заказчик</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="md:col-span-2">
-            <label className="label">ФИО</label>
-            <input className="input" value={customer} onChange={(e) => setCustomer(e.target.value)} />
-          </div>
+    <form onSubmit={submit} className="space-y-4">
+      <div className="card space-y-5 !p-5 md:!p-6">
+        {/* ---------- Шапка бланка ---------- */}
+        <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
           <div>
-            <label className="label">Телефон</label>
-            <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="8 900 000-00-00" />
+            <div className="leading-snug">
+              <b className="text-lg">ИП Перов Илья Андреевич</b>
+              <div>ИНН 325003569395, ОГРН 313325611600139</div>
+              <div>г. Брянск, ул. Емлютина, 37</div>
+              <div>Тел.: 8 (900) 374-11-77</div>
+            </div>
+            <Field label={`Актуальная цена металла на ${headDate}:`}>
+              <input className="rt-line flex-1" value={metalPrice} onChange={(e) => setMetalPrice(e.target.value)} />
+            </Field>
+            <h1 className="mt-4 text-2xl font-bold">
+              {title} № <span className="text-ink-soft">{o ? o.number : 'присваивается при сохранении'}</span>
+            </h1>
+            <Field label="Заказчик">
+              <input className="rt-line flex-1 text-lg" value={customer} onChange={(e) => setCustomer(e.target.value)} />
+            </Field>
+            <Field label="Адрес">
+              <input className="rt-line flex-1" value={address} onChange={(e) => setAddress(e.target.value)} />
+            </Field>
+            <Field label="Телефон">
+              <input className="rt-line w-56" inputMode="tel" value={phone} onChange={(e) => setPhone(nextPhone(phone, e.target.value))} />
+            </Field>
+            <div className="mt-2 flex flex-wrap items-end gap-2 text-sm text-ink-soft">
+              <span>Паспорт (в квитанции не печатается): серия</span>
+              <input className="rt-line w-20" inputMode="numeric" maxLength={5} value={pSeries} onChange={(e) => setPSeries(e.target.value)} />
+              <span>номер</span>
+              <input className="rt-line w-28" inputMode="numeric" maxLength={7} value={pNumber} onChange={(e) => setPNumber(e.target.value)} />
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Паспорт: серия</label>
-              <input className="input" inputMode="numeric" maxLength={5} value={pSeries} onChange={(e) => setPSeries(e.target.value)} />
+
+          <div>
+            <div className="mb-1 text-right text-xs text-ink-soft">
+              Утверждено Минфином России<br />письмо от 20.04.95г. № 16-00-30-33
             </div>
-            <div>
-              <label className="label">Номер</label>
-              <input className="input" inputMode="numeric" maxLength={7} value={pNumber} onChange={(e) => setPNumber(e.target.value)} />
-            </div>
+            <table className="rt">
+              <tbody>
+                <tr><td className="px-2 py-1.5">Форма <b>БО-10</b> по ОКУД</td><td className="px-2 text-center font-bold">0790028</td></tr>
+                <tr><td className="px-2 py-1.5">Подразделение</td><td><Txt value={division} onChange={setDivision} /></td></tr>
+                <tr><td className="px-2 py-1.5">Код услуги</td><td><Txt value={serviceCode} onChange={setServiceCode} /></td></tr>
+                <tr><td className="px-2 py-1.5">Дата приема заказа</td><td className="px-2 text-center">{headDate}</td></tr>
+                <tr>
+                  <td className="px-2 py-1.5">Дата выполнения</td>
+                  <td><input className="rt-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
-      </section>
 
-      <section className="card">
-        <h2 className="h-section">Изделия</h2>
-        <ItemsList items={items} onChange={setItems} />
-      </section>
+        {/* ---------- Металл и камни ---------- */}
+        <div>
+          {!showDone && (
+            <p className="mb-1 text-xs text-ink-soft">
+              Серые графы («Выдано заказчику», «Израсходовано материала») заполняются позже, когда вы нажмёте «Готов».
+            </p>
+          )}
+          <div className="overflow-x-auto">
+            <table className="rt" style={{ minWidth: 980 }}>
+              <colgroup>
+                <col style={{ width: '15%' }} /><col style={{ width: '17%' }} /><col style={{ width: '6%' }} />
+                {Array.from({ length: 8 }, (_, i) => <col key={i} style={{ width: '7.8%' }} />)}
+                <col style={{ width: 32 }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th rowSpan={4}>Наименование металла и камней</th>
+                  <th rowSpan={4}>Описание ценностей и дефектов</th>
+                  <th rowSpan={4}>Проба</th>
+                  <th colSpan={8}>Вес в граммах</th>
+                  <th rowSpan={4} className="rt-x"></th>
+                </tr>
+                <tr>
+                  <th colSpan={3}>Принято от заказчика</th>
+                  <th colSpan={3} className={showDone ? '' : 'rt-muted'}>Выдано заказчику</th>
+                  <th colSpan={2} className={showDone ? '' : 'rt-muted'}>Израсходовано материала</th>
+                </tr>
+                <tr>
+                  <th colSpan={2}>Металла</th>
+                  <th rowSpan={2}>Камней</th>
+                  <th colSpan={2} className={showDone ? '' : 'rt-muted'}>Готовых изделий</th>
+                  <th rowSpan={2} className={showDone ? '' : 'rt-muted'}>Остатки металла</th>
+                  <th rowSpan={2} className={showDone ? '' : 'rt-muted'}>На изделие</th>
+                  <th rowSpan={2} className={showDone ? '' : 'rt-muted'}>Потери</th>
+                </tr>
+                <tr>
+                  <th>Фактич. (лигатурн.)</th>
+                  <th>В пересчете на пробу</th>
+                  <th className={showDone ? '' : 'rt-muted'}>С камнем</th>
+                  <th className={showDone ? '' : 'rt-muted'}>Без камня</th>
+                </tr>
+              </thead>
+              <tbody>
+                {materials.map((m, i) => (
+                  <tr key={m.id ?? `n${i}`}>
+                    <td><Txt value={m.name} onChange={(v) => setM(i, { name: v })} /></td>
+                    <td><Txt value={m.description} onChange={(v) => setM(i, { description: v })} /></td>
+                    <td><Txt value={m.proba} onChange={(v) => setM(i, { proba: v })} /></td>
+                    <td><Num value={m.weight_actual} onChange={(v) => setM(i, { weight_actual: v })} /></td>
+                    <td><Num value={m.weight_converted} onChange={(v) => setM(i, { weight_converted: v })} /></td>
+                    <td><Num value={m.stones_weight} onChange={(v) => setM(i, { stones_weight: v })} /></td>
+                    {(['issued_with_stone', 'issued_without_stone', 'metal_rest', 'used_on_item', 'losses'] as const).map((k) =>
+                      showDone ? (
+                        <td key={k}><Num value={m[k]} onChange={(v) => setM(i, { [k]: v } as Partial<OrderMaterial>)} /></td>
+                      ) : (
+                        <td key={k} className="rt-muted"></td>
+                      ),
+                    )}
+                    <td className="rt-x">
+                      {materials.length > 1 && (
+                        <button type="button" className="rt-x-btn" title="Удалить строку" onClick={() => setMaterials((r) => r.filter((_, k) => k !== i))}>×</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button type="button" className="mt-2 text-sm font-medium text-brand hover:underline" onClick={() => setMaterials((r) => [...r, emptyMaterial()])}>
+            + Добавить строку
+          </button>
+        </div>
 
-      <section className="card">
-        <h2 className="h-section">Оплата и сроки</h2>
-        <div className="grid gap-3 md:grid-cols-3">
+        {/* ---------- Работы, оплата, эскиз ---------- */}
+        <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr_1fr]">
           <div>
-            <label className="label">Предоплата, ₽</label>
-            <input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={prepayment || ''} onChange={(e) => setPrepayment(Number(e.target.value))} />
+            <table className="rt">
+              <colgroup><col style={{ width: '44%' }} /><col style={{ width: '16%' }} /><col style={{ width: '17%' }} /><col style={{ width: '23%' }} /><col style={{ width: 32 }} /></colgroup>
+              <thead>
+                <tr>
+                  <th>Наименование работ и видов доплат</th><th>Заданная проба</th><th>№ позиции по прейск.</th><th>Стоимость работ</th>
+                  <th className="rt-x"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {works.map((w, i) => (
+                  <tr key={w.id ?? `n${i}`}>
+                    <td><Txt value={w.name} onChange={(v) => setW(i, { name: v })} /></td>
+                    <td><Txt value={w.proba} onChange={(v) => setW(i, { proba: v })} /></td>
+                    <td><Txt value={w.price_list_no} onChange={(v) => setW(i, { price_list_no: v })} /></td>
+                    <td><Num value={w.price || null} onChange={(v) => setW(i, { price: v ?? 0 })} /></td>
+                    <td className="rt-x">
+                      {works.length > 1 && (
+                        <button type="button" className="rt-x-btn" title="Удалить строку" onClick={() => setWorks((r) => r.filter((_, k) => k !== i))}>×</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={3} className="!border-0 pr-3 text-right font-bold">ИТОГО</td>
+                  <td className="px-2 py-2 text-right font-bold">{money(total)}</td>
+                  <td className="rt-x"></td>
+                </tr>
+              </tbody>
+            </table>
+            <button type="button" className="mt-2 text-sm font-medium text-brand hover:underline" onClick={() => setWorks((r) => [...r, emptyWork()])}>
+              + Добавить работу
+            </button>
           </div>
-          <div>
-            <label className="label">Срок готовности</label>
-            <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+
+          <div className="space-y-3">
+            <div>
+              <div className="label">Перечисленные ценности и деньги (предоплата), ₽</div>
+              <input
+                className="input" type="number" min="0" step="0.01" inputMode="decimal"
+                value={prepayment || ''} onChange={(e) => setPrepayment(Number(e.target.value))}
+              />
+              {prepayment > 0 && <div className="mt-1 text-xs text-ink-soft">{rublesInWords(prepayment)}</div>}
+              <div className="mt-1 text-sm">К доплате: <b>{money(rest)}</b></div>
+            </div>
+            <div>
+              <div className="label">Получил (приёмщик)</div>
+              <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+                <option value="">Выберите сотрудника</option>
+                {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </select>
+              {employees.length === 0 && <p className="mt-1 text-xs text-danger">Сначала добавьте сотрудников в «Настройках».</p>}
+            </div>
+            {type === 'custom' && (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={requiresPb} onChange={(e) => setRequiresPb(e.target.checked)} />
+                Требуется пробирная палата
+              </label>
+            )}
           </div>
-          <div className="rounded-md bg-brand-soft p-3 text-sm">
-            <div className="flex justify-between"><span>Итого</span><b>{money(total)}</b></div>
-            <div className="flex justify-between"><span>К доплате</span><b>{money(rest)}</b></div>
+
+          <div className="border-ink/60 lg:border-l-2 lg:pl-4">
+            <div className="mb-2 font-bold">Эскиз</div>
+            <SketchBlock mode={sketchMode} file={sketchFile} existingUrl={edit?.sketchUrl} onMode={setSketchMode} onFile={setSketchFile} />
           </div>
         </div>
-        {type === 'custom' && (
-          <label className="mt-4 flex items-center gap-2 text-base">
-            <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={requiresPb} onChange={(e) => setRequiresPb(e.target.checked)} />
-            Требуется пробирная палата
-          </label>
-        )}
-      </section>
+      </div>
 
-      <section className="card">
-        <h2 className="h-section">Эскиз</h2>
-        <SketchBlock mode={sketchMode} file={sketchFile} onMode={setSketchMode} onFile={setSketchFile} />
-      </section>
-
-      <section className="card">
-        <h2 className="h-section">Ответственный</h2>
-        <select className="input md:max-w-sm" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-          <option value="">Выберите сотрудника</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>{e.name}</option>
-          ))}
-        </select>
-        {employees.length === 0 && (
-          <p className="mt-2 text-sm text-danger">Сначала добавьте сотрудников в разделе «Настройки».</p>
-        )}
-      </section>
+      {!edit && (
+        <div className="card">
+          <label className="label">Комментарий (виден только в программе, в квитанции не печатается)</label>
+          <textarea className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+        </div>
+      )}
 
       {error && <p className="rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
-      <button className="btn-primary w-full md:w-auto md:px-10" disabled={busy}>
-        {busy ? 'Сохраняю…' : 'Создать заказ'}
-      </button>
+      <div className="flex gap-2">
+        <button className="btn-primary md:px-10" disabled={busy}>
+          {busy ? 'Сохраняю…' : edit ? 'Сохранить изменения' : 'Создать заказ'}
+        </button>
+        {edit && <button type="button" className="btn-ghost" onClick={() => nav(`/order/${o!.id}`)}>Отмена</button>}
+      </div>
     </form>
   )
 }

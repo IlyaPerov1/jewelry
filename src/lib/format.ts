@@ -52,3 +52,28 @@ export function rublesInWords(value: number) {
   const s = parts.filter(Boolean).join(' ')
   return `${s.charAt(0).toUpperCase()}${s.slice(1)} ${String(kop).padStart(2, '0')} коп.`
 }
+
+// ---------- Телефон: всегда +7 (XXX) XXX-XX-XX ----------
+const digitsOf = (v: string) => v.replace(/\D/g, '')
+
+export function formatPhone(v: string) {
+  let d = digitsOf(v)
+  if (d.startsWith('7') || d.startsWith('8')) d = d.slice(1)
+  d = d.slice(0, 10)
+  let out = '+7'
+  if (d.length > 0) out += ' (' + d.slice(0, 3)
+  if (d.length >= 3) out += ')'
+  if (d.length > 3) out += ' ' + d.slice(3, 6)
+  if (d.length > 6) out += '-' + d.slice(6, 8)
+  if (d.length > 8) out += '-' + d.slice(8, 10)
+  return out
+}
+
+// Учитывает удаление символов-разделителей: если стёрли «)» или «-», убираем последнюю цифру
+export function nextPhone(prev: string, next: string) {
+  if (next.length < prev.length && digitsOf(next) === digitsOf(prev)) {
+    return formatPhone(digitsOf(prev).slice(0, -1))
+  }
+  return formatPhone(next)
+}
+export const phoneComplete = (v: string) => digitsOf(v).length === 11

@@ -10,7 +10,7 @@ interface Props {
   sketchUrl?: string | null
 }
 
-function Line({ label, value }: { label: string; value?: string }) {
+function Line({ label, value }: { label: string; value?: string | null }) {
   return (
     <div className="b10-line">
       <span className="b10-lab">{label}</span>
@@ -19,15 +19,18 @@ function Line({ label, value }: { label: string; value?: string }) {
   )
 }
 
-/** Форма БО-10 ДМ «Наряд-заказ» (письмо Минфина России от 20.04.95 № 16-00-30-33). Альбомный A4, один экземпляр на лист. */
+/** Форма БО-10 ДМ «Наряд-заказ» (письмо Минфина России от 20.04.95 № 16-00-30-33). Альбомный A4.
+ *  Комментарии к заказу в печать не попадают. */
 export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }: Props) {
-  const items = order.order_items ?? []
-  const total = itemsTotal(items)
-  const rows = Array.from({ length: Math.max(4, items.length) }, (_, i) => items[i])
+  const materials = order.order_materials ?? []
+  const works = order.order_works ?? []
+  const total = itemsTotal(works)
+  const mRows = Array.from({ length: Math.max(4, materials.length) }, (_, i) => materials[i])
+  const wRows = Array.from({ length: Math.max(4, works.length) }, (_, i) => works[i])
+  const n = (v: number | null | undefined) => (v == null ? '' : v)
 
   return (
     <div className="bo bo10 bo-page bo-landscape">
-      {/* ---------- Шапка ---------- */}
       <div className="b10-head">
         <div className="b10-left">
           <div className="b10-req">
@@ -36,12 +39,13 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
             <div>г. Брянск, ул. Емлютина, 37</div>
             <div>Тел.: 8 (900) 374-11-77</div>
           </div>
+          <Line label={`Актуальная цена металла на ${dateRu(order.created_at)}:`} value={order.metal_price} />
           <div className="b10-title">
             <span>НАРЯД-ЗАКАЗ № {order.number}</span>
             <Qr value={order.number} size={52} />
           </div>
           <Line label="Заказчик" value={order.customer_name} />
-          <Line label="Адрес" />
+          <Line label="Адрес" value={order.address} />
           <Line label="Телефон" value={order.phone} />
         </div>
 
@@ -54,12 +58,9 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
           </div>
           <table className="b10-meta">
             <tbody>
-              <tr>
-                <td>Форма <b>БО-10</b> по ОКУД</td>
-                <td><b>0790028</b></td>
-              </tr>
-              <tr><td>Подразделение</td><td></td></tr>
-              <tr><td>Код услуги</td><td></td></tr>
+              <tr><td>Форма <b>БО-10</b> по ОКУД</td><td><b>0790028</b></td></tr>
+              <tr><td>Подразделение</td><td>{order.division}</td></tr>
+              <tr><td>Код услуги</td><td>{order.service_code}</td></tr>
               <tr><td>Дата приема заказа</td><td>{dateRu(order.created_at)}</td></tr>
               <tr><td>Дата выполнения</td><td>{dateRu(order.due_date)}</td></tr>
             </tbody>
@@ -67,7 +68,6 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
         </div>
       </div>
 
-      {/* ---------- Таблица металла и камней ---------- */}
       <table className="b10-main">
         <colgroup>
           <col style={{ width: '15%' }} />
@@ -103,19 +103,24 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
           </tr>
         </thead>
         <tbody>
-          {rows.map((it, i) => (
+          {mRows.map((m, i) => (
             <tr key={i} className="b10-row">
-              <td>{it?.name}</td>
-              <td></td>
-              <td style={{ textAlign: 'center' }}>{it?.proba}</td>
-              <td className="num">{it?.weight ?? ''}</td>
-              <td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+              <td>{m?.name}</td>
+              <td>{m?.description}</td>
+              <td style={{ textAlign: 'center' }}>{m?.proba}</td>
+              <td className="num">{n(m?.weight_actual)}</td>
+              <td className="num">{n(m?.weight_converted)}</td>
+              <td className="num">{n(m?.stones_weight)}</td>
+              <td className="num">{n(m?.issued_with_stone)}</td>
+              <td className="num">{n(m?.issued_without_stone)}</td>
+              <td className="num">{n(m?.metal_rest)}</td>
+              <td className="num">{n(m?.used_on_item)}</td>
+              <td className="num">{n(m?.losses)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      {/* ---------- Нижняя часть ---------- */}
       <div className="b10-bottom">
         <div className="b10-works">
           <table>
@@ -128,12 +133,12 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
               </tr>
             </thead>
             <tbody>
-              {rows.map((it, i) => (
+              {wRows.map((w, i) => (
                 <tr key={i} className="b10-row">
-                  <td>{it?.work_type}</td>
-                  <td style={{ textAlign: 'center' }}>{it?.proba}</td>
-                  <td></td>
-                  <td className="num">{it ? (it.price || 0).toFixed(2) : ''}</td>
+                  <td>{w?.name}</td>
+                  <td style={{ textAlign: 'center' }}>{w?.proba}</td>
+                  <td style={{ textAlign: 'center' }}>{w?.price_list_no}</td>
+                  <td className="num">{w && w.price ? w.price.toFixed(2) : ''}</td>
                 </tr>
               ))}
               <tr>

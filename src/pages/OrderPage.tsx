@@ -1,15 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { getOrder, getPassport, getSketchUrl, listHistory } from '../api/orders'
+import {
+  addComment, deleteComment, getOrder, getPassport, getSketchUrl, listComments, listHistory,
+} from '../api/orders'
 import { listEmployees } from '../api/employees'
 import { applyStatus } from '../lib/orderActions'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { dateRu, dateTimeRu, itemsTotal, money } from '../lib/format'
-import { STATUS_LABEL, TYPE_LABEL, type Employee, type HistoryRow, type Order, type OrderStatus, type Passport } from '../types/db'
+import {
+  STATUS_LABEL, TYPE_LABEL,
+  type Employee, type HistoryRow, type Order, type OrderComment, type OrderStatus, type Passport,
+} from '../types/db'
 import StatusBadge from '../components/StatusBadge'
 import Qr from '../components/Qr'
+import CompleteDialog from '../components/CompleteDialog'
 import PrintReceiptBO3 from '../components/print/PrintReceiptBO3'
 import PrintOrderBO10 from '../components/print/PrintOrderBO10'
+
+function Fact({ label, value }: { label: string; value: number | string | null | undefined }) {
+  if (value == null || value === '') return null
+  return <span className="mr-3 whitespace-nowrap"><span className="text-ink-soft">{label}:</span> {value}</span>
+}
 
 export default function OrderPage() {
   const { id } = useParams()
@@ -17,8 +28,11 @@ export default function OrderPage() {
   const [order, setOrder] = useState<Order | null>(null)
   const [employees, setEmployees] = useState<Employee[]>([])
   const [history, setHistory] = useState<HistoryRow[]>([])
+  const [comments, setComments] = useState<OrderComment[]>([])
+  const [newComment, setNewComment] = useState('')
   const [passport, setPassport] = useState<Passport | null>(null)
   const [sketchUrl, setSketchUrl] = useState<string | null>(null)
+  const [completing, setCompleting] = useState(false)
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
@@ -26,9 +40,10 @@ export default function OrderPage() {
     try {
       const o = await getOrder(id)
       setOrder(o)
-      const [emps, hist] = await Promise.all([listEmployees(true), listHistory(id)])
+      const [emps, hist, comms] = await Promise.all([listEmployees(true), listHistory(id), listComments(id)])
       setEmployees(emps)
       setHistory(hist)
+      setComments(comms)
       if (o.sketch_path) setSketchUrl(await getSketchUrl(o.sketch_path))
       if (!mobile) setPassport(await getPassport(id).catch(() => null))
     } catch (e) {
@@ -38,7 +53,7 @@ export default function OrderPage() {
 
   useEffect(() => { load() }, [load])
 
-  async function change(s: OrderStatus) {
+  async function change(s: Exclude<OrderStatus, 'ready'>) {
     if (!order) return
     if (s === 'refused' && !window.confirm('Отметить заказ как «Отказ»?')) return
     try {
@@ -49,12 +64,25 @@ export default function OrderPage() {
     }
   }
 
+  async function postComment() {
+    const t = newComment.trim()
+    if (!t || !id) return
+    try {
+      await addComment(id, t)
+      setNewComment('')
+      setComments(await listComments(id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить комментарий')
+    }
+  }
+
   if (error) return <p className="rounded-md bg-danger-soft p-3 text-danger">{error}</p>
   if (!order) return <p className="text-ink-soft">Загрузка…</p>
 
   const empName = (eid: string | null) => employees.find((e) => e.id === eid)?.name ?? '—'
-  const items = order.order_items ?? []
-  const total = itemsTotal(items)
+  const materials = order.order_materials ?? []
+  const works = order.order_works ?? []
+  const total = itemsTotal(works)
   const labels = order.requires_pb
     ? ['Экземпляр заказчика', 'Экземпляр мастерской', 'Экземпляр пробирной палаты']
     : ['Экземпляр заказчика', 'Экземпляр мастерской']
@@ -67,33 +95,64 @@ export default function OrderPage() {
         <div className="card flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold">{order.number}</h1>
+              <h1 className="text-2xl font-bold">№ {order.number}</h1>
               <StatusBadge status={order.status} />
               {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется пробирная палата</span>}
             </div>
             <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · срок {dateRu(order.due_date)}</div>
             <div className="mt-3 text-lg font-semibold">{order.customer_name}</div>
             <div>{order.phone}</div>
+            {order.address && <div className="text-sm text-ink-soft">{order.address}</div>}
             {!mobile && passport && (passport.series || passport.number) && (
               <div className="text-sm text-ink-soft">Паспорт: {passport.series} {passport.number}</div>
             )}
-            <div className="mt-1 text-sm text-ink-soft">Ответственный: {empName(order.employee_id)}</div>
+            <div className="mt-1 text-sm text-ink-soft">Приёмщик: {empName(order.employee_id)}</div>
+            {order.metal_price && (
+              <div className="text-sm text-ink-soft">Цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>
+            )}
           </div>
           <Qr value={order.number} size={112} />
         </div>
 
         <div className="card">
-          <h2 className="h-section">Изделия</h2>
+          <h2 className="h-section">Металл и камни</h2>
+          {materials.length === 0 && <p className="text-sm text-ink-soft">—</p>}
+          <div className="space-y-3">
+            {materials.map((m, i) => (
+              <div key={m.id ?? i} className="border-b border-ink/10 pb-3 last:border-0 last:pb-0">
+                <div className="font-medium">
+                  {m.name || '—'} {m.proba && <span className="text-ink-soft">· проба {m.proba}</span>}
+                </div>
+                {m.description && <div className="text-sm text-ink-soft">{m.description}</div>}
+                <div className="mt-1 text-sm">
+                  <Fact label="Принято, фактич." value={m.weight_actual} />
+                  <Fact label="в пересчёте на пробу" value={m.weight_converted} />
+                  <Fact label="камней" value={m.stones_weight} />
+                </div>
+                <div className="text-sm">
+                  <Fact label="Выдано с камнем" value={m.issued_with_stone} />
+                  <Fact label="без камня" value={m.issued_without_stone} />
+                  <Fact label="остатки металла" value={m.metal_rest} />
+                  <Fact label="Израсходовано на изделие" value={m.used_on_item} />
+                  <Fact label="потери" value={m.losses} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="card">
+          <h2 className="h-section">Работы</h2>
           <div className="space-y-2">
-            {items.map((it, i) => (
-              <div key={i} className="flex justify-between gap-3 border-b border-ink/10 pb-2 last:border-0">
+            {works.map((w, i) => (
+              <div key={w.id ?? i} className="flex justify-between gap-3 border-b border-ink/10 pb-2 last:border-0">
                 <div>
-                  <div className="font-medium">{it.name}</div>
+                  <div className="font-medium">{w.name || '—'}</div>
                   <div className="text-sm text-ink-soft">
-                    {[it.work_type, it.proba && `проба ${it.proba}`, it.weight != null && `${it.weight} г`].filter(Boolean).join(' · ')}
+                    {[w.proba && `заданная проба ${w.proba}`, w.price_list_no && `позиция ${w.price_list_no}`].filter(Boolean).join(' · ')}
                   </div>
                 </div>
-                <div className="whitespace-nowrap">{money(it.price)}</div>
+                <div className="whitespace-nowrap">{money(w.price)}</div>
               </div>
             ))}
           </div>
@@ -112,9 +171,9 @@ export default function OrderPage() {
         )}
 
         <div className="card">
-          <h2 className="h-section">Статус</h2>
+          <h2 className="h-section">Действия</h2>
           <div className="flex flex-wrap gap-2">
-            {order.status === 'in_progress' && <button className="btn-primary" onClick={() => change('ready')}>Готов</button>}
+            {order.status === 'in_progress' && <button className="btn-primary" onClick={() => setCompleting(true)}>Готов</button>}
             {order.status === 'ready' && <button className="btn-primary" onClick={() => change('issued')}>Выдан</button>}
             {(order.status === 'in_progress' || order.status === 'ready') && (
               <button className="btn-danger" onClick={() => change('refused')}>Отказ</button>
@@ -127,7 +186,38 @@ export default function OrderPage() {
                 Печать ({order.type === 'repair' ? 'БО-3, 2 экз.' : `БО-10 ДМ, ${labels.length} экз.`})
               </button>
             )}
+            {!mobile && (
+              <Link to={`/order/${order.id}/edit`} className="btn-ghost">Редактировать</Link>
+            )}
           </div>
+        </div>
+
+        <div className="card">
+          <h2 className="h-section">Комментарии</h2>
+          <p className="mb-3 text-xs text-ink-soft">Видны только в программе, в квитанциях не печатаются.</p>
+          <ul className="mb-3 space-y-2">
+            {comments.map((c) => (
+              <li key={c.id} className="rounded-md bg-paper p-3 text-sm">
+                <div className="whitespace-pre-wrap">{c.text}</div>
+                <div className="mt-1 flex items-center justify-between text-xs text-ink-soft">
+                  <span>{dateTimeRu(c.created_at)}</span>
+                  <button
+                    className="hover:text-danger"
+                    onClick={async () => {
+                      if (!window.confirm('Удалить комментарий?')) return
+                      await deleteComment(c.id)
+                      setComments(await listComments(order.id))
+                    }}
+                  >
+                    Удалить
+                  </button>
+                </div>
+              </li>
+            ))}
+            {comments.length === 0 && <li className="text-sm text-ink-soft">Комментариев пока нет.</li>}
+          </ul>
+          <textarea className="input" rows={2} placeholder="Написать комментарий…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
+          <button className="btn-primary mt-2" disabled={!newComment.trim()} onClick={postComment}>Добавить комментарий</button>
         </div>
 
         <div className="card">
@@ -143,7 +233,11 @@ export default function OrderPage() {
         </div>
       </div>
 
-      {/* Печатная часть: видна только при печати, только на ПК */}
+      {completing && (
+        <CompleteDialog order={order} onClose={() => setCompleting(false)} onDone={() => { setCompleting(false); load() }} />
+      )}
+
+      {/* Печатная часть: видна только при печати, только на ПК. Комментарии сюда не попадают. */}
       {!mobile && (
         <div className="hidden print:block">
           {order.type === 'repair' ? (

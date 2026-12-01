@@ -3,15 +3,34 @@ export type OrderStatus = 'in_progress' | 'ready' | 'issued' | 'refused'
 
 export interface Employee { id: string; name: string; deleted_at: string | null }
 
-export interface OrderItem {
+// Строка верхней таблицы бланка: металл и камни
+export interface OrderMaterial {
   id?: string
-  order_id?: string
+  pos?: number
   name: string
-  work_type: string | null
+  description: string | null
   proba: string | null
-  weight: number | null
+  weight_actual: number | null      // принято: металла, фактич. (лигатурн.)
+  weight_converted: number | null   // принято: металла, в пересчёте на пробу
+  stones_weight: number | null      // принято: камней
+  issued_with_stone: number | null  // выдано: готовых изделий с камнем
+  issued_without_stone: number | null // выдано: готовых изделий без камня
+  metal_rest: number | null         // выдано: остатки металла
+  used_on_item: number | null       // израсходовано на изделие
+  losses: number | null             // потери
+}
+
+// Строка нижней таблицы бланка: работы и их стоимость
+export interface OrderWork {
+  id?: string
+  pos?: number
+  name: string
+  proba: string | null
+  price_list_no: string | null
   price: number
 }
+
+export interface OrderComment { id: string; order_id: string; text: string; created_at: string }
 
 export interface Order {
   id: string
@@ -19,6 +38,10 @@ export interface Order {
   type: OrderType
   customer_name: string
   phone: string
+  address: string | null
+  division: string | null
+  service_code: string | null
+  metal_price: string | null
   employee_id: string | null
   requires_pb: boolean
   status: OrderStatus
@@ -28,7 +51,8 @@ export interface Order {
   due_date: string | null
   pb_printed_at: string | null
   created_at: string
-  order_items?: OrderItem[]
+  order_materials?: OrderMaterial[]
+  order_works?: OrderWork[]
 }
 
 export interface HistoryRow {

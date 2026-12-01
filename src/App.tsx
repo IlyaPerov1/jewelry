@@ -7,6 +7,7 @@ import NewOrderPage from './pages/NewOrderPage'
 import InProgressPage from './pages/InProgressPage'
 import ArchivePage from './pages/ArchivePage'
 import OrderPage from './pages/OrderPage'
+import EditOrderPage from './pages/EditOrderPage'
 import PbBatchPage from './pages/PbBatchPage'
 import ScanPage from './pages/ScanPage'
 import SettingsPage from './pages/SettingsPage'
@@ -23,6 +24,7 @@ export default function App() {
             <Route path="/active" element={<InProgressPage />} />
             <Route path="/archive" element={<ArchivePage />} />
             <Route path="/order/:id" element={<OrderPage />} />
+            <Route path="/order/:id/edit" element={<EditOrderPage />} />
             <Route path="/pb" element={<PbBatchPage />} />
             <Route path="/scan" element={<ScanPage />} />
             <Route path="/settings" element={<SettingsPage />} />

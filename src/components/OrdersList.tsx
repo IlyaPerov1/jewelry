@@ -5,6 +5,7 @@ import { applyStatus } from '../lib/orderActions'
 import { dateRu, itemsTotal, money, todayISO } from '../lib/format'
 import { TYPE_LABEL, type Order, type OrderStatus, type OrderType } from '../types/db'
 import StatusBadge from './StatusBadge'
+import CompleteDialog from './CompleteDialog'
 
 export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
   const [orders, setOrders] = useState<Order[]>([])
@@ -14,6 +15,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
   const [status, setStatus] = useState<OrderStatus | ''>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [completing, setCompleting] = useState<Order | null>(null)
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 300)
@@ -41,7 +43,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
 
   useEffect(() => { load() }, [load])
 
-  async function change(o: Order, s: OrderStatus) {
+  async function change(o: Order, s: Exclude<OrderStatus, 'ready'>) {
     if (s === 'refused' && !window.confirm(`Отметить заказ ${o.number} как «Отказ»?`)) return
     try {
       await applyStatus(o, s)
@@ -90,12 +92,12 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                 </div>
                 <div className="mt-1 truncate">{o.customer_name} · {o.phone}</div>
                 <div className="truncate text-sm text-ink-soft">
-                  {(o.order_items ?? []).map((i) => i.name).join(', ')} — {money(itemsTotal(o.order_items ?? []))}
+                  {(o.order_materials ?? []).map((i) => i.name).filter(Boolean).join(', ') || (o.order_works ?? []).map((w) => w.name).filter(Boolean).join(', ')} — {money(itemsTotal(o.order_works ?? []))}
                   {o.due_date ? ` · срок ${dateRu(o.due_date)}` : ''}
                 </div>
               </Link>
               <div className="flex gap-2">
-                {o.status === 'in_progress' && <button className="btn-primary" onClick={() => change(o, 'ready')}>Готов</button>}
+                {o.status === 'in_progress' && <button className="btn-primary" onClick={() => setCompleting(o)}>Готов</button>}
                 {o.status === 'ready' && <button className="btn-primary" onClick={() => change(o, 'issued')}>Выдан</button>}
                 {(o.status === 'in_progress' || o.status === 'ready') && (
                   <button className="btn-danger" onClick={() => change(o, 'refused')}>Отказ</button>
@@ -108,6 +110,9 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
           )
         })}
       </div>
+      {completing && (
+        <CompleteDialog order={completing} onClose={() => setCompleting(null)} onDone={() => { setCompleting(null); load() }} />
+      )}
     </div>
   )
 }

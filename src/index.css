@@ -22,3 +22,15 @@
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+@layer components {
+  /* Таблицы, похожие на бланк */
+  .rt { @apply w-full border-collapse text-sm; }
+  .rt th, .rt td { @apply border border-ink/70 p-0; }
+  .rt th { @apply bg-white px-1.5 py-1.5 text-center text-xs font-normal leading-tight; }
+  .rt .rt-muted { @apply bg-ink/[0.06]; }
+  .rt .rt-x { @apply border-0 bg-transparent; width: 2rem; }
+  .rt-input { @apply w-full min-w-0 bg-transparent px-1.5 py-2 text-sm outline-none focus:bg-brand-soft; }
+  .rt-line { @apply min-w-0 border-0 border-b border-ink/60 bg-transparent px-1 py-1 outline-none focus:bg-brand-soft; }
+  .rt-x-btn { @apply h-8 w-8 text-lg text-ink-soft hover:text-danger; }
+}
