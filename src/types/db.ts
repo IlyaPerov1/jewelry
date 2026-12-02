@@ -1,4 +1,4 @@
-export type OrderType = 'repair' | 'custom'
+export type OrderType = 'repair' | 'custom' | 'unnumbered'
 export type OrderStatus = 'in_progress' | 'ready' | 'issued' | 'refused'
 
 export interface Employee { id: string; name: string; deleted_at: string | null }
@@ -37,7 +37,7 @@ export interface OrderComment { id: string; order_id: string; text: string; crea
 
 export interface Order {
   id: string
-  number: string
+  number: string | null
   type: OrderType
   customer_name: string
   phone: string
@@ -54,6 +54,8 @@ export interface Order {
   due_date: string | null
   pb_printed_at: string | null
   created_at: string
+  issued_at: string | null
+  sealed_at: string | null
   order_materials?: OrderMaterial[]
   order_works?: OrderWork[]
 }
@@ -66,7 +68,11 @@ export interface HistoryRow {
   created_at: string
 }
 
-export interface Passport { series: string | null; number: string | null }
+export interface Passport {
+  series: string | null; number: string | null; issued_by: string | null
+  department_code: string | null; issue_date: string | null; birth_date: string | null
+  birth_place: string | null; gender: string | null
+}
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   in_progress: 'В работе',
@@ -77,4 +83,5 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
 export const TYPE_LABEL: Record<OrderType, string> = {
   repair: 'Ремонт',
   custom: 'Изготовление',
+  unnumbered: 'Изготовление Б/Н',
 }

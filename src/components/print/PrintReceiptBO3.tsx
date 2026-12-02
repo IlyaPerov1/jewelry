@@ -1,6 +1,7 @@
 import Qr from '../Qr'
 import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order } from '../../types/db'
+import { activeWorkshop } from '../../api/workshops'
 
 const COPIES = ['1 экз. Квитанция', '2 экз. Копия квитанции']
 const n = (v: number | null | undefined) => (v == null ? '' : v)
@@ -9,6 +10,7 @@ const CONSENT =
 
 /** Форма БО-3 «Квитанция» (ремонт): 2 экземпляра на одном листе A4. Комментарии в печать не попадают. */
 export default function PrintReceiptBO3({ order, employeeName }: { order: Order; employeeName: string }) {
+  const workshopAddress = activeWorkshop()?.address || 'г. Брянск, ул. Емлютина, 37'
   const works = order.order_works ?? []
   const total = itemsTotal(works)
   const rows = Array.from({ length: Math.max(5, works.length) }, (_, i) => works[i])
@@ -20,7 +22,7 @@ export default function PrintReceiptBO3({ order, employeeName }: { order: Order;
             <div style={{ lineHeight: 1.25 }}>
               <div>ИП Перов Илья Андреевич</div>
               <div>ИНН 325003569395 ОГРН 313325611600139</div>
-              <div>Адрес: г. Брянск, ул. Емлютина, 37</div>
+              <div>Адрес: {workshopAddress}</div>
               <div><b>тел.: 8 (900) 374-11-77,</b></div>
               <div><b>Viber WhatsApp 8 (910) 337-65-51</b></div>
               {order.metal_price && <div>Актуальная цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>}
@@ -34,13 +36,14 @@ export default function PrintReceiptBO3({ order, employeeName }: { order: Order;
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', margin: '2mm 0' }}>
             <div>
-              <b style={{ fontSize: '12pt' }}>КВИТАНЦИЯ № {order.number}</b>
+              <b style={{ fontSize: '12pt' }}>КВИТАНЦИЯ {order.number ? <>№ {order.number}</> : <b>Б/Н</b>}</b>
               <div><b>Серия СР</b></div>
             </div>
             <Qr value={qrValue(order)} size={44} />
             <div style={{ textAlign: 'right' }}>
               <div style={{ textDecoration: 'underline', marginBottom: '1.5mm' }}>Форма БО-3</div>
               <div>Дата приема: <u>&nbsp;{dateRu(order.created_at)}&nbsp;</u></div>
+              <div>Дата отдачи: <u>&nbsp;{dateRu(order.issued_at)}&nbsp;</u> · Опломбирование: <u>&nbsp;{dateRu(order.sealed_at)}&nbsp;</u></div>
               <div>Дата исполн.: <u>&nbsp;{dateRu(order.due_date)}&nbsp;</u></div>
             </div>
           </div>
@@ -90,7 +93,7 @@ export default function PrintReceiptBO3({ order, employeeName }: { order: Order;
               <div style={{ borderBottom: '1px solid #000', height: '5mm' }} />
               <div>со стоимостью и условиями выполнения заказа согласен</div>
               <div style={{ borderBottom: '1px solid #000', minHeight: '5mm', marginTop: '1mm' }}>
-                {order.prepayment > 0 ? rublesInWords(order.prepayment) : ''}
+                {order.prepayment > 0 ? rublesInWords(order.prepayment) : 'Не оплачено'}
               </div>
               <div>деньги в сумме получил</div>
               <div style={{ borderBottom: '1px solid #000', minHeight: '5mm', marginTop: '1mm' }}>{employeeName}</div>

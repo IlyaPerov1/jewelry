@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { getPassport, getSketchUrl, listPbBatch, markPbPrinted } from '../api/orders'
 import { listEmployees } from '../api/employees'
 import { useIsMobile } from '../hooks/useIsMobile'
-import { dateRu, itemsTotal, money } from '../lib/format'
+import { dateRu, itemsTotal, money, orderLabel } from '../lib/format'
 import type { Employee, Order, Passport } from '../types/db'
 import PrintOrderBO10 from '../components/print/PrintOrderBO10'
 
@@ -104,7 +104,7 @@ export default function PbBatchPage() {
             <label key={o.id} className="card flex cursor-pointer items-center gap-4">
               <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={selected.has(o.id)} onChange={() => toggle(o.id)} />
               <div className="flex-1">
-                <div className="font-semibold">{o.number} · {o.customer_name}</div>
+                <div className="font-semibold">{orderLabel(o)} · {o.customer_name}</div>
                 <div className="text-sm text-ink-soft">
                   {(o.order_materials ?? []).map((i) => i.name).filter(Boolean).join(', ')} — {money(itemsTotal(o.order_works ?? []))} · {dateRu(o.created_at)}
                 </div>

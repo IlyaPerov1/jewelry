@@ -79,4 +79,6 @@ export function nextPhone(prev: string, next: string) {
 export const phoneComplete = (v: string) => digitsOf(v).length === 11
 
 // Значение QR-кода: R-009619 (ремонт) или Z-009619 (изготовление), т.к. номера у типов независимы
-export const qrValue = (o: { type: string; number: string }) => `${o.type === 'repair' ? 'R' : 'Z'}-${o.number}`
+export const orderLabel = (o: { type: string; number: string | null }) => o.number || 'Б/Н'
+export const qrValue = (o: { id?: string; type: string; number: string | null }) =>
+  o.number ? `${o.type === 'repair' ? 'R' : 'Z'}-${o.number}` : `N-${o.id ?? ''}`

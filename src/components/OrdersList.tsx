@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { listOrders } from '../api/orders'
+import { deleteArchivedOrder, listOrders } from '../api/orders'
 import { applyStatus } from '../lib/orderActions'
-import { dateRu, itemsTotal, money, todayISO } from '../lib/format'
+import { dateRu, itemsTotal, money, orderLabel, todayISO } from '../lib/format'
 import { TYPE_LABEL, type Order, type OrderStatus, type OrderType } from '../types/db'
 import StatusBadge from './StatusBadge'
 import CompleteDialog from './CompleteDialog'
@@ -44,7 +44,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
   useEffect(() => { load() }, [load])
 
   async function change(o: Order, s: Exclude<OrderStatus, 'ready'>) {
-    if (s === 'refused' && !window.confirm(`Отметить заказ ${o.number} как «Отказ»?`)) return
+    if (s === 'refused' && !window.confirm(`Отметить заказ ${orderLabel(o)} как «Отказ»?`)) return
     try {
       await applyStatus(o, s)
       load()
@@ -66,6 +66,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
           <option value="">Все типы</option>
           <option value="repair">Ремонт</option>
           <option value="custom">Изготовление</option>
+          <option value="unnumbered">Заказ Б/Н</option>
         </select>
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus | '')}>
           <option value="">Все статусы</option>
@@ -84,7 +85,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
             <div key={o.id} className="card flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <Link to={`/order/${o.id}`} className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold">{o.number}</span>
+                  <span className="font-bold">{orderLabel(o)}</span>
                   <StatusBadge status={o.status} />
                   <span className="text-xs text-ink-soft">{TYPE_LABEL[o.type]}</span>
                   {o.requires_pb && <span className="text-xs font-semibold text-brass">Пробирная палата</span>}
@@ -96,7 +97,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                   {o.due_date ? ` · срок ${dateRu(o.due_date)}` : ''}
                 </div>
               </Link>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {o.status === 'in_progress' && <button className="btn-primary" onClick={() => setCompleting(o)}>Готов</button>}
                 {o.status === 'ready' && <button className="btn-primary" onClick={() => change(o, 'issued')}>Выдан</button>}
                 {(o.status === 'in_progress' || o.status === 'ready') && (
@@ -105,6 +106,11 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                 {(o.status === 'issued' || o.status === 'refused') && (
                   <button className="btn-ghost" onClick={() => change(o, 'in_progress')}>Вернуть в работу</button>
                 )}
+                {mode === 'archive' && <button className="btn-danger" onClick={async () => {
+                  if (!window.confirm(`Удалить заказ ${orderLabel(o)} из архива без возможности восстановления?`)) return
+                  try { await deleteArchivedOrder(o.id, o.sketch_path); await load() }
+                  catch (e) { setError(e instanceof Error ? e.message : 'Не удалось удалить заказ') }
+                }}>Удалить</button>}
               </div>
             </div>
           )

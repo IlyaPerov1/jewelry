@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { createOrder, setWorks, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
 import { listEmployees } from '../../api/employees'
 import { dateRu, formatPhone, itemsTotal, money, nextPhone, phoneComplete, rublesInWords } from '../../lib/format'
-import type { Employee, Order, OrderMaterial, OrderType, OrderWork, Passport } from '../../types/db'
+import type { Employee, Order, OrderMaterial, OrderStatus, OrderType, OrderWork, Passport } from '../../types/db'
 import SketchBlock from './SketchBlock'
+import { activeWorkshop } from '../../api/workshops'
 
 export interface EditInit { order: Order; passport: Passport | null; sketchUrl: string | null }
 
@@ -35,6 +36,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default function OrderForm({ type, edit }: { type: OrderType; edit?: EditInit }) {
+  const workshop = activeWorkshop()
   const nav = useNavigate()
   const o = edit?.order
   const [employees, setEmployees] = useState<Employee[]>([])
@@ -43,10 +45,15 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [address, setAddress] = useState(o?.address ?? '')
   const [pSeries, setPSeries] = useState(edit?.passport?.series ?? '')
   const [pNumber, setPNumber] = useState(edit?.passport?.number ?? '')
+  const [passport, setPassport] = useState<Passport>(edit?.passport ?? { series: '', number: '', issued_by: '', department_code: '', issue_date: '', birth_date: '', birth_place: '', gender: '' })
   const [division, setDivision] = useState(o?.division ?? '')
   const [serviceCode, setServiceCode] = useState(o?.service_code ?? '')
   const [metalPrice, setMetalPrice] = useState(o?.metal_price ?? '')
   const [dueDate, setDueDate] = useState(o?.due_date ?? '')
+  const [createdAt, setCreatedAt] = useState(o?.created_at?.slice(0,10) ?? new Date().toLocaleDateString('sv-SE'))
+  const [issuedAt, setIssuedAt] = useState(o?.issued_at?.slice(0,10) ?? '')
+  const [sealedAt, setSealedAt] = useState(o?.sealed_at ?? '')
+  const [status, setStatus] = useState<OrderStatus>(o?.status ?? 'in_progress')
   const [employeeId, setEmployeeId] = useState(o?.employee_id ?? '')
   const [requiresPb, setRequiresPb] = useState(o?.requires_pb ?? false)
   const [prepayment, setPrepayment] = useState(o?.prepayment ?? 0)
@@ -106,11 +113,16 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         service_code: serviceCode.trim(),
         metal_price: metalPrice.trim(),
         employee_id: employeeId,
-        requires_pb: type === 'custom' ? requiresPb : false,
+        requires_pb: type !== 'repair' ? requiresPb : false,
         sketch_type: sketchPath ? 'photo' : 'blank',
         sketch_path: sketchPath,
         prepayment: prepayment || 0,
         due_date: dueDate,
+        created_at: createdAt,
+        issued_at: issuedAt || null,
+        sealed_at: sealedAt || null,
+        status,
+        passport_data: (!edit || edit.passport) ? { ...passport, series: pSeries.trim(), number: pNumber.trim() } : undefined,
       }
       if (!edit || edit.passport) {
         base.passport_series = pSeries.trim()
@@ -133,6 +145,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   }
 
   const repairForm = type === 'repair'
+  const unnumbered = type === 'unnumbered'
   const title = repairForm ? 'КВИТАНЦИЯ' : 'НАРЯД-ЗАКАЗ'
   const headDate = dateRu(o ? o.created_at : new Date().toISOString())
 
@@ -143,16 +156,16 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
           <div>
             <div className="leading-snug">
-              <b className="text-lg">ИП Перов Илья Андреевич</b>
+              <b className="text-lg">Ювелирная мастерская</b>
               <div>ИНН 325003569395, ОГРН 313325611600139</div>
-              <div>г. Брянск, ул. Емлютина, 37</div>
+              <div>{workshop?.address || 'г. Брянск, ул. Емлютина, 37'}</div>
               <div>Тел.: 8 (900) 374-11-77{repairForm && ', Viber WhatsApp 8 (910) 337-65-51'}</div>
             </div>
             <Field label={`Актуальная цена металла на ${headDate}:`}>
               <input className="rt-line flex-1" value={metalPrice} onChange={(e) => setMetalPrice(e.target.value)} />
             </Field>
             <h1 className="mt-4 text-2xl font-bold">
-              {title} № <span className="text-ink-soft">{o ? o.number : 'присваивается при сохранении'}</span>
+              {title} {unnumbered ? <b>Б/Н</b> : <>№ <span className="text-ink-soft">{o ? (o.number || 'Б/Н') : 'присваивается при сохранении'}</span></>}
             </h1>
             {repairForm && <div className="text-sm font-semibold text-ink-soft">Серия СР</div>}
             <Field label="Заказчик">
@@ -169,6 +182,9 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
               <input className="rt-line w-20" inputMode="numeric" maxLength={5} value={pSeries} onChange={(e) => setPSeries(e.target.value)} />
               <span>номер</span>
               <input className="rt-line w-28" inputMode="numeric" maxLength={7} value={pNumber} onChange={(e) => setPNumber(e.target.value)} />
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+              {([['Кем выдан', 'issued_by'], ['Код подразделения', 'department_code'], ['Дата выдачи паспорта', 'issue_date'], ['Дата рождения', 'birth_date'], ['Место рождения', 'birth_place'], ['Пол', 'gender']] as const).map(([label, key]) => <label key={key} className="text-xs text-ink-soft">{label}<input className="input mt-1" type={key.includes('date') ? 'date' : 'text'} value={passport[key] ?? ''} onChange={(e) => setPassport({ ...passport, [key]: e.target.value })} /></label>)}
             </div>
           </div>
 
@@ -187,11 +203,13 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                     <tr><td className="px-2 py-1.5">Код услуги</td><td><Txt value={serviceCode} onChange={setServiceCode} /></td></tr>
                   </>
                 )}
-                <tr><td className="px-2 py-1.5">Дата приема заказа</td><td className="px-2 text-center">{headDate}</td></tr>
+                <tr><td className="px-2 py-1.5">Дата приема заказа</td><td><input className="rt-input" type="date" value={createdAt} onChange={(e) => setCreatedAt(e.target.value)} /></td></tr>
                 <tr>
                   <td className="px-2 py-1.5">{repairForm ? 'Дата исполн.' : 'Дата выполнения'}</td>
                   <td><input className="rt-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></td>
                 </tr>
+                <tr><td className="px-2 py-1.5">Дата отдачи</td><td><input className="rt-input" type="date" value={issuedAt} onChange={(e) => setIssuedAt(e.target.value)} /></td></tr>
+                <tr><td className="px-2 py-1.5">Дата опломбирования</td><td><input className="rt-input" type="date" value={sealedAt} onChange={(e) => setSealedAt(e.target.value)} /></td></tr>
               </tbody>
             </table>
           </div>
@@ -397,13 +415,14 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
               </select>
               {employees.length === 0 && <p className="mt-1 text-xs text-danger">Сначала добавьте сотрудников в «Настройках».</p>}
             </div>
-            {type === 'custom' && (
+            {(type === 'custom' || type === 'unnumbered') && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={requiresPb} onChange={(e) => setRequiresPb(e.target.checked)} />
                 Требуется пробирная палата
               </label>
             )}
           </div>
+          {edit && <label className="block md:max-w-xs"><span className="label">Статус заказа</span><select className="input" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus)}><option value="in_progress">В работе</option><option value="ready">Готов</option><option value="issued">Выдан</option><option value="refused">Отказ</option></select></label>}
 
           <div className="border-ink/60 lg:border-l-2 lg:pl-4">
             <div className="mb-2 font-bold">Эскиз</div>

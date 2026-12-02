@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { currentWorkshopId, supabase } from './supabase'
 import { compressImage } from '../lib/image'
 import { todayISO } from '../lib/format'
 import type {
@@ -7,7 +7,7 @@ import type {
 
 // Паспортные колонки закрыты от чтения, поэтому "select *" использовать нельзя.
 const ORDER_COLS =
-  'id,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at'
+  'id,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
 const WITH_ROWS = `${ORDER_COLS},order_materials(*),order_works(*)`
 
 const byPos = (a: { pos?: number }, b: { pos?: number }) => (a.pos ?? 0) - (b.pos ?? 0)
@@ -35,6 +35,11 @@ export interface OrderInput {
   due_date: string
   passport_series?: string // если ключа нет — паспорт не меняется
   passport_number?: string
+  passport_data?: Passport
+  issued_at?: string | null
+  sealed_at?: string | null
+  created_at?: string
+  status?: OrderStatus
 }
 
 export async function createOrder(
@@ -44,10 +49,10 @@ export async function createOrder(
   comment: string,
 ) {
   const { data, error } = await supabase.rpc('create_order', {
-    p_order: order, p_materials: materials, p_works: works, p_comment: comment || null,
+    p_order: { ...order, workshop_id: currentWorkshopId() }, p_materials: materials, p_works: works, p_comment: comment || null,
   })
   if (error) throw error
-  return data as { id: string; number: string }
+  return data as { id: string; number: string | null }
 }
 
 export async function updateOrder(id: string, order: OrderInput, materials: OrderMaterial[], works: OrderWork[]) {
@@ -55,6 +60,14 @@ export async function updateOrder(id: string, order: OrderInput, materials: Orde
     p_order_id: id, p_order: order, p_materials: materials, p_works: works,
   })
   if (error) throw error
+  if (order.passport_data) await savePassport(id, order.passport_data)
+  if (order.created_at || order.issued_at !== undefined || order.sealed_at !== undefined || order.status) {
+    const { error: metaError } = await supabase.rpc('set_order_meta', {
+      p_order_id: id, p_created_at: order.created_at ?? null, p_issued_at: order.issued_at ?? null,
+      p_sealed_at: order.sealed_at ?? null, p_status: order.status ?? null,
+    })
+    if (metaError) throw metaError
+  }
 }
 
 export async function setWorks(id: string, works: OrderWork[]) {
@@ -71,7 +84,7 @@ export async function listOrders(o: { statuses: OrderStatus[]; search?: string; 
   let q = supabase
     .from('orders')
     .select(WITH_ROWS)
-    .in('status', o.statuses)
+    .eq('workshop_id', currentWorkshopId()).in('status', o.statuses)
     .order('created_at', { ascending: false })
     .limit(300)
   if (o.type) q = q.eq('type', o.type)
@@ -86,7 +99,7 @@ export async function listPbBatch(includePrinted: boolean) {
   let q = supabase
     .from('orders')
     .select(WITH_ROWS)
-    .eq('type', 'custom')
+    .eq('workshop_id', currentWorkshopId()).in('type', ['custom', 'unnumbered'])
     .eq('requires_pb', true)
     .neq('status', 'refused')
     .order('created_at', { ascending: true })
@@ -97,7 +110,7 @@ export async function listPbBatch(includePrinted: boolean) {
 }
 
 export async function getOrder(id: string) {
-  const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('id', id).single()
+  const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('workshop_id', currentWorkshopId()).eq('id', id).single()
   if (error) throw error
   return norm(data)
 }
@@ -105,12 +118,14 @@ export async function getOrder(id: string) {
 // Принимает значение QR (R-009619 / Z-009619) или просто номер (009619 — берётся последний заказ с таким номером)
 export async function findOrderByNumber(text: string) {
   const t = text.trim()
-  const m = /^([RZ])-(.+)$/i.exec(t)
-  let q = supabase.from('orders').select('id,number').eq('number', m ? m[2] : t)
-  if (m) q = q.eq('type', m[1].toUpperCase() === 'R' ? 'repair' : 'custom')
+  const m = /^([RZN])-(.+)$/i.exec(t)
+  let q = supabase.from('orders').select('id,number').eq('workshop_id', currentWorkshopId())
+  if (m?.[1].toUpperCase() === 'N') q = q.eq('id', m[2]).eq('type', 'unnumbered')
+  else q = q.eq('number', m ? m[2] : t)
+  if (m && m[1].toUpperCase() !== 'N') q = q.eq('type', m[1].toUpperCase() === 'R' ? 'repair' : 'custom')
   const { data, error } = await q.order('created_at', { ascending: false }).limit(1)
   if (error) throw error
-  return (data?.[0] ?? null) as { id: string; number: string } | null
+  return (data?.[0] ?? null) as { id: string; number: string | null } | null
 }
 
 export async function listHistory(orderId: string) {
@@ -148,13 +163,25 @@ export async function getPassport(orderId: string): Promise<Passport> {
   const { data, error } = await supabase.rpc('get_passport', { p_order_id: orderId })
   if (error) throw error
   const row = (data as Passport[] | null)?.[0]
-  return row ?? { series: null, number: null }
+  return row ?? { series: null, number: null, issued_by: null, department_code: null, issue_date: null, birth_date: null, birth_place: null, gender: null }
+}
+
+export async function savePassport(orderId: string, passport: Passport) {
+  const { error } = await supabase.rpc('set_passport_data', { p_order_id: orderId, p_data: passport })
+  if (error) throw error
+}
+
+export async function deleteArchivedOrder(id: string, sketchPath: string | null) {
+  const { error } = await supabase.rpc('delete_archived_order', { p_order_id: id })
+  if (error) throw error
+  if (sketchPath) await supabase.storage.from('orders').remove([sketchPath]).catch(() => undefined)
 }
 
 export async function markPbPrinted(ids: string[]) {
-  const { error } = await supabase.from('orders').update({ pb_printed_at: new Date().toISOString() }).in('id', ids)
+  const { error } = await supabase.from('orders').update({ pb_printed_at: new Date().toISOString() }).eq('workshop_id', currentWorkshopId()).in('id', ids)
   if (error) throw error
 }
+
 
 export async function uploadSketch(file: File): Promise<string> {
   const blob = await compressImage(file)
@@ -171,7 +198,7 @@ export async function getSketchUrl(path: string): Promise<string | null> {
 }
 
 export async function getStats() {
-  const { data, error } = await supabase.from('orders').select('status,due_date').in('status', ['in_progress', 'ready'])
+  const { data, error } = await supabase.from('orders').select('status,due_date').eq('workshop_id', currentWorkshopId()).in('status', ['in_progress', 'ready'])
   if (error) throw error
   const today = todayISO()
   let inProgress = 0, ready = 0, overdue = 0

@@ -21,12 +21,7 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6">
-      {mobile ? (
-        <Link to="/scan" className="block rounded-lg bg-brand p-8 text-center text-2xl font-semibold text-white">
-          Сканировать QR
-        </Link>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 md:gap-4">
           <Link to="/new/repair" className="rounded-lg bg-brand p-10 text-3xl font-bold text-white hover:bg-brand-dark">
             Ремонт
             <div className="mt-1 text-base font-normal text-white/75">Квитанция БО-3</div>
@@ -35,8 +30,11 @@ export default function HomePage() {
             Заказ изделия
             <div className="mt-1 text-base font-normal text-ink-soft">Заказ БО-10 ДМ</div>
           </Link>
-        </div>
-      )}
+          <Link to="/new/unnumbered" className="rounded-lg border-2 border-ink/15 bg-white p-6 text-2xl font-bold text-ink hover:bg-paper sm:col-span-2">
+            Заказ Б/Н <span className="text-base font-normal text-ink-soft">Без номера · без счётчика</span>
+          </Link>
+          {mobile && <Link to="/scan" className="rounded-lg bg-brand-dark p-5 text-center text-xl font-semibold text-white sm:col-span-2">Сканировать QR</Link>}
+      </div>
 
       <div className="grid grid-cols-3 gap-3">
         <Stat label="В работе" value={stats?.inProgress} tone="border-brass/40 bg-brass-soft text-[#7A5A22]" />

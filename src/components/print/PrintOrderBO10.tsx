@@ -1,6 +1,7 @@
 import Qr from '../Qr'
 import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order, Passport } from '../../types/db'
+import { activeWorkshop } from '../../api/workshops'
 
 interface Props {
   order: Order
@@ -22,6 +23,7 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 /** Форма БО-10 ДМ «Наряд-заказ» (письмо Минфина России от 20.04.95 № 16-00-30-33). Альбомный A4.
  *  Комментарии к заказу в печать не попадают. */
 export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }: Props) {
+  const workshopAddress = activeWorkshop()?.address || 'г. Брянск, ул. Емлютина, 37'
   const materials = order.order_materials ?? []
   const works = order.order_works ?? []
   const total = itemsTotal(works)
@@ -36,12 +38,12 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
           <div className="b10-req">
             <b style={{ fontSize: '12pt' }}>ИП Перов Илья Андреевич</b>
             <div>ИНН 325003569395, ОГРН 313325611600139</div>
-            <div>г. Брянск, ул. Емлютина, 37</div>
+            <div>{workshopAddress}</div>
             <div>Тел.: 8 (900) 374-11-77</div>
           </div>
           <Line label={`Актуальная цена металла на ${dateRu(order.created_at)}:`} value={order.metal_price} />
           <div className="b10-title">
-            <span>НАРЯД-ЗАКАЗ № {order.number}</span>
+            <span>НАРЯД-ЗАКАЗ {order.number ? <>№ {order.number}</> : <b>Б/Н</b>}</span>
             <Qr value={qrValue(order)} size={52} />
           </div>
           <Line label="Заказчик" value={order.customer_name} />
@@ -62,6 +64,8 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
               <tr><td>Подразделение</td><td>{order.division}</td></tr>
               <tr><td>Код услуги</td><td>{order.service_code}</td></tr>
               <tr><td>Дата приема заказа</td><td>{dateRu(order.created_at)}</td></tr>
+              <tr><td>Дата отдачи</td><td>{dateRu(order.issued_at)}</td></tr>
+              <tr><td>Дата опломбирования</td><td>{dateRu(order.sealed_at)}</td></tr>
               <tr><td>Дата выполнения</td><td>{dateRu(order.due_date)}</td></tr>
             </tbody>
           </table>
@@ -151,7 +155,7 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
 
         <div className="b10-mid">
           <div className="b10-mid-title">Перечисленные ценности и деньги</div>
-          <div className="b10-fill b10-tall">{order.prepayment > 0 ? rublesInWords(order.prepayment) : ''}</div>
+          <div className="b10-fill b10-tall">{order.prepayment > 0 ? rublesInWords(order.prepayment) : 'Не оплачено'}</div>
           <div className="b10-cap">сумма прописью</div>
           <Line label="Получил" value={employeeName} />
           <div className="b10-cap" style={{ paddingLeft: '18mm' }}>приемщик</div>

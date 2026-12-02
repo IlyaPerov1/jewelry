@@ -45,7 +45,7 @@ export default function OrderPage() {
       setHistory(hist)
       setComments(comms)
       if (o.sketch_path) setSketchUrl(await getSketchUrl(o.sketch_path))
-      if (!mobile) setPassport(await getPassport(id).catch(() => null))
+      setPassport(await getPassport(id).catch(() => null))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось загрузить заказ')
     }
@@ -95,16 +95,16 @@ export default function OrderPage() {
         <div className="card flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold">№ {order.number}</h1>
+              <h1 className="text-2xl font-bold">{order.number ? `№ ${order.number}` : <b>Б/Н</b>}</h1>
               <StatusBadge status={order.status} />
               {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется пробирная палата</span>}
             </div>
-            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · срок {dateRu(order.due_date)}</div>
+            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · выдан {dateRu(order.issued_at)} · опломбирован {dateRu(order.sealed_at)} · срок {dateRu(order.due_date)}</div>
             <div className="mt-3 text-lg font-semibold">{order.customer_name}</div>
             <div>{order.phone}</div>
             {order.address && <div className="text-sm text-ink-soft">{order.address}</div>}
-            {!mobile && passport && (passport.series || passport.number) && (
-              <div className="text-sm text-ink-soft">Паспорт: {passport.series} {passport.number}</div>
+            {passport && (passport.series || passport.number || passport.issued_by || passport.birth_date) && (
+              <div className="text-sm text-ink-soft">Паспорт: {passport.series} {passport.number}; {passport.issued_by}; код {passport.department_code}; выдан {dateRu(passport.issue_date)}; дата рождения {dateRu(passport.birth_date)}; {passport.birth_place}; {passport.gender}</div>
             )}
             <div className="mt-1 text-sm text-ink-soft">Приёмщик: {empName(order.employee_id)}</div>
             {order.metal_price && (
@@ -186,9 +186,7 @@ export default function OrderPage() {
                 Печать ({order.type === 'repair' ? 'БО-3, 2 экз.' : `БО-10 ДМ, ${labels.length} экз.`})
               </button>
             )}
-            {!mobile && (
-              <Link to={`/order/${order.id}/edit`} className="btn-ghost">Редактировать</Link>
-            )}
+            <Link to={`/order/${order.id}/edit`} className="btn-ghost">Редактировать</Link>
           </div>
         </div>
 

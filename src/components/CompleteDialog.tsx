@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { setWorks } from '../api/orders'
 import { markReady } from '../lib/orderActions'
 import type { Order, OrderMaterial, OrderWork } from '../types/db'
+import { orderLabel } from '../lib/format'
 
 type MKey = 'issued_with_stone' | 'issued_without_stone' | 'metal_rest' | 'used_on_item' | 'losses'
 type WKey = 'used_weight' | 'used_sum'
@@ -53,7 +54,7 @@ export default function CompleteDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 p-0 md:items-center md:p-4">
       <div className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-t-xl bg-white p-5 md:rounded-xl">
-        <h2 className="text-xl font-bold">Заказ {order.number} готов</h2>
+        <h2 className="text-xl font-bold">Заказ {orderLabel(order)} готов</h2>
         <p className="mb-4 text-sm text-ink-soft">
           {repair ? 'Заполните графу «Израсходовано металла».' : 'Заполните графы «Выдано заказчику» и «Израсходовано материала».'} Можно оставить пустыми.
         </p>
