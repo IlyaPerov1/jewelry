@@ -9,14 +9,14 @@ const CONSENT =
   'Даю свое согласие на получение рекламно-информационных рассылок посредством SMS-сервисов с возможностью отписаться от нее в любой момент, на передачу данных третьим лицам, поскольку подтверждения наличия такого согласия может потребовать оператор сотовой связи или регулятор, согласие абонента на обработку персональных данных.'
 
 /** Форма БО-3 «Квитанция» (ремонт): 2 экземпляра на одном листе A4. Комментарии в печать не попадают. */
-export default function PrintReceiptBO3({ order, employeeName }: { order: Order; employeeName: string }) {
+export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }: { order: Order; employeeName: string; copies?: string[] }) {
   const workshopAddress = activeWorkshop()?.address || 'г. Брянск, ул. Емлютина, 37'
   const works = order.order_works ?? []
   const total = itemsTotal(works)
   const rows = Array.from({ length: Math.max(5, works.length) }, (_, i) => works[i])
   return (
     <div className="bo bo-page">
-      {COPIES.map((copy) => (
+      {copies.map((copy) => (
         <div className="bo-half" key={copy} style={{ fontSize: '8.5pt' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div style={{ lineHeight: 1.25 }}>
@@ -43,8 +43,8 @@ export default function PrintReceiptBO3({ order, employeeName }: { order: Order;
             <div style={{ textAlign: 'right' }}>
               <div style={{ textDecoration: 'underline', marginBottom: '1.5mm' }}>Форма БО-3</div>
               <div>Дата приема: <u>&nbsp;{dateRu(order.created_at)}&nbsp;</u></div>
-              <div>Дата отдачи: <u>&nbsp;{dateRu(order.issued_at)}&nbsp;</u> · Опломбирование: <u>&nbsp;{dateRu(order.sealed_at)}&nbsp;</u></div>
-              <div>Дата исполн.: <u>&nbsp;{dateRu(order.due_date)}&nbsp;</u></div>
+              <div>Опломбирование: <u>&nbsp;{dateRu(order.sealed_at)}&nbsp;</u></div>
+              <div>Дата выполнения: <u>&nbsp;{dateRu(order.due_date)}&nbsp;</u></div>
             </div>
           </div>
 

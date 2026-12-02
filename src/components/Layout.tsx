@@ -1,11 +1,20 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { logout } from '../api/auth'
 import { useIsMobile } from '../hooks/useIsMobile'
+import { WORKSHOP_CHANGED_EVENT } from '../api/workshops'
 import WorkshopSwitcher from './WorkshopSwitcher'
 
 export default function Layout() {
   const mobile = useIsMobile()
   const nav = useNavigate()
+  const [workshopRevision, setWorkshopRevision] = useState(0)
+
+  useEffect(() => {
+    const refreshWorkshopData = () => setWorkshopRevision((revision) => revision + 1)
+    window.addEventListener(WORKSHOP_CHANGED_EVENT, refreshWorkshopData)
+    return () => window.removeEventListener(WORKSHOP_CHANGED_EVENT, refreshWorkshopData)
+  }, [])
 
   const links = [
     { to: '/', label: 'Главная', end: true },
@@ -47,7 +56,9 @@ export default function Layout() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-5 print:max-w-none print:p-0">
-        <Outlet />
+        <div key={workshopRevision}>
+          <Outlet />
+        </div>
       </main>
 
       {mobile && (

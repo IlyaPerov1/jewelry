@@ -33,6 +33,10 @@ export default function OrderPage() {
   const [passport, setPassport] = useState<Passport | null>(null)
   const [sketchUrl, setSketchUrl] = useState<string | null>(null)
   const [completing, setCompleting] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false)
+  const [selectedCopies, setSelectedCopies] = useState<string[]>([])
+  const [printCopies, setPrintCopies] = useState<string[]>([])
+  const [printPending, setPrintPending] = useState(false)
   const [error, setError] = useState('')
 
   const load = useCallback(async () => {
@@ -52,6 +56,15 @@ export default function OrderPage() {
   }, [id, mobile])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    if (!printPending) return
+    const frame = window.requestAnimationFrame(() => {
+      window.print()
+      setPrintPending(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [printPending, printCopies])
 
   async function change(s: Exclude<OrderStatus, 'ready'>) {
     if (!order) return
@@ -83,7 +96,9 @@ export default function OrderPage() {
   const materials = order.order_materials ?? []
   const works = order.order_works ?? []
   const total = itemsTotal(works)
-  const labels = order.requires_pb
+  const copyOptions = order.type === 'repair'
+    ? ['1 экз. Квитанция', '2 экз. Копия квитанции']
+    : order.requires_pb
     ? ['Экземпляр заказчика', 'Экземпляр мастерской', 'Экземпляр пробирной палаты']
     : ['Экземпляр заказчика', 'Экземпляр мастерской']
 
@@ -99,12 +114,12 @@ export default function OrderPage() {
               <StatusBadge status={order.status} />
               {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется пробирная палата</span>}
             </div>
-            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · выдан {dateRu(order.issued_at)} · опломбирован {dateRu(order.sealed_at)} · срок {dateRu(order.due_date)}</div>
+            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · исполнение {dateRu(order.due_date)} · опломбирован {dateRu(order.sealed_at)}</div>
             <div className="mt-3 text-lg font-semibold">{order.customer_name}</div>
             <div>{order.phone}</div>
             {order.address && <div className="text-sm text-ink-soft">{order.address}</div>}
-            {passport && (passport.series || passport.number || passport.issued_by || passport.birth_date) && (
-              <div className="text-sm text-ink-soft">Паспорт: {passport.series} {passport.number}; {passport.issued_by}; код {passport.department_code}; выдан {dateRu(passport.issue_date)}; дата рождения {dateRu(passport.birth_date)}; {passport.birth_place}; {passport.gender}</div>
+            {passport && (passport.series || passport.number || passport.issued_by || passport.birth_date || passport.registration_address) && (
+              <div className="text-sm text-ink-soft">Паспорт: {passport.series} {passport.number}; {passport.issued_by}; код {passport.department_code}; выдан {dateRu(passport.issue_date)}; дата рождения {dateRu(passport.birth_date)}; {passport.birth_place}; {passport.gender}; регистрация {passport.registration_address}{passport.registration_date ? ` (${dateRu(passport.registration_date)})` : ''}</div>
             )}
             <div className="mt-1 text-sm text-ink-soft">Приёмщик: {empName(order.employee_id)}</div>
             {order.metal_price && (
@@ -182,8 +197,8 @@ export default function OrderPage() {
               <button className="btn-ghost" onClick={() => change('in_progress')}>Вернуть в работу</button>
             )}
             {!mobile && (
-              <button className="btn-brass" onClick={() => window.print()}>
-                Печать ({order.type === 'repair' ? 'БО-3, 2 экз.' : `БО-10 ДМ, ${labels.length} экз.`})
+              <button className="btn-brass" onClick={() => { setSelectedCopies(copyOptions); setPrintOpen(true) }}>
+                Выбрать экземпляры для печати
               </button>
             )}
             <Link to={`/order/${order.id}/edit`} className="btn-ghost">Редактировать</Link>
@@ -231,6 +246,47 @@ export default function OrderPage() {
         </div>
       </div>
 
+      {printOpen && !mobile && (
+        <div className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4" role="presentation">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="print-copies-title"
+            className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!selectedCopies.length) return
+              setPrintCopies(selectedCopies)
+              setPrintOpen(false)
+              setPrintPending(true)
+            }}
+          >
+            <div>
+              <h2 id="print-copies-title" className="text-lg font-semibold">Какие экземпляры печатать?</h2>
+              <p className="mt-1 text-sm text-ink-soft">Отметьте нужные копии. Можно выбрать одну или несколько.</p>
+            </div>
+            <div className="space-y-3">
+              {copyOptions.map((copy) => (
+                <label key={copy} className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selectedCopies.includes(copy)}
+                    onChange={(e) => setSelectedCopies((current) => e.target.checked
+                      ? [...current, copy]
+                      : current.filter((value) => value !== copy))}
+                  />
+                  <span>{copy}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setPrintOpen(false)}>Отмена</button>
+              <button type="submit" className="btn-primary" disabled={!selectedCopies.length}>Печать ({selectedCopies.length})</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {completing && (
         <CompleteDialog order={order} onClose={() => setCompleting(false)} onDone={() => { setCompleting(false); load() }} />
       )}
@@ -239,9 +295,9 @@ export default function OrderPage() {
       {!mobile && (
         <div className="hidden print:block">
           {order.type === 'repair' ? (
-            <PrintReceiptBO3 order={order} employeeName={empName(order.employee_id)} />
+            <PrintReceiptBO3 order={order} employeeName={empName(order.employee_id)} copies={printCopies} />
           ) : (
-            labels.map((label) => (
+            printCopies.map((label) => (
               <PrintOrderBO10
                 key={label}
                 order={order}

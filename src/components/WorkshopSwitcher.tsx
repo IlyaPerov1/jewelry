@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createWorkshop, listWorkshops, selectWorkshop, type Workshop } from '../api/workshops'
+import { createWorkshop, listWorkshops, selectWorkshop, type Workshop, WORKSHOP_CHANGED_EVENT } from '../api/workshops'
 
 export default function WorkshopSwitcher() {
   const [shops, setShops] = useState<Workshop[]>([])
@@ -17,13 +17,18 @@ export default function WorkshopSwitcher() {
         localStorage.setItem('yuvelirika.activeWorkshop', chosen.id)
         localStorage.setItem('yuvelirika.activeWorkshop.details', JSON.stringify(chosen))
         setActive(chosen.id)
-        if (current !== chosen.id) window.location.reload()
+        if (current !== chosen.id) window.dispatchEvent(new Event(WORKSHOP_CHANGED_EVENT))
       }
     }).catch((e) => setError(e.message))
     const updated = () => { refresh() }
+    const selectionChanged = () => setActive(localStorage.getItem('yuvelirika.activeWorkshop') || '')
     refresh()
     window.addEventListener('workshop-updated', updated)
-    return () => window.removeEventListener('workshop-updated', updated)
+    window.addEventListener(WORKSHOP_CHANGED_EVENT, selectionChanged)
+    return () => {
+      window.removeEventListener('workshop-updated', updated)
+      window.removeEventListener(WORKSHOP_CHANGED_EVENT, selectionChanged)
+    }
   }, [])
   async function add() {
     const cleanName = name.trim()

@@ -9,6 +9,20 @@ import type {
 const ORDER_COLS =
   'id,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
 const WITH_ROWS = `${ORDER_COLS},order_materials(*),order_works(*)`
+// Archive and active lists only show these fields. Avoid downloading every detail column and
+// every material/work field for as many as 300 rows, especially on slow or VPN connections.
+const ORDER_LIST_COLS =
+  'id,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_path,prepayment,due_date,created_at,order_materials(name),order_works(name,price)'
+const ORDER_LIST_CACHE_MS = 5_000
+const ORDER_DETAIL_CACHE_MS = 10_000
+const orderListCache = new Map<string, { loadedAt: number; orders: Order[] }>()
+const orderListRequests = new Map<string, Promise<Order[]>>()
+const orderDetailCache = new Map<string, { loadedAt: number; order: Order }>()
+
+function invalidateOrderCaches() {
+  orderListCache.clear()
+  orderDetailCache.clear()
+}
 
 const byPos = (a: { pos?: number }, b: { pos?: number }) => (a.pos ?? 0) - (b.pos ?? 0)
 function norm(o: unknown): Order {
@@ -52,6 +66,7 @@ export async function createOrder(
     p_order: { ...order, workshop_id: currentWorkshopId() }, p_materials: materials, p_works: works, p_comment: comment || null,
   })
   if (error) throw error
+  invalidateOrderCaches()
   return data as { id: string; number: string | null }
 }
 
@@ -68,22 +83,32 @@ export async function updateOrder(id: string, order: OrderInput, materials: Orde
     })
     if (metaError) throw metaError
   }
+  invalidateOrderCaches()
 }
 
 export async function setWorks(id: string, works: OrderWork[]) {
   const { error } = await supabase.rpc('set_works', { p_order_id: id, p_works: works })
   if (error) throw error
+  invalidateOrderCaches()
 }
 
 export async function completeOrder(id: string, materials: OrderMaterial[]) {
   const { error } = await supabase.rpc('complete_order', { p_order_id: id, p_materials: materials })
   if (error) throw error
+  invalidateOrderCaches()
 }
 
 export async function listOrders(o: { statuses: OrderStatus[]; search?: string; type?: OrderType | '' }) {
+  const cacheKey = JSON.stringify({ workshopId: currentWorkshopId(), statuses: o.statuses, search: o.search ?? '', type: o.type ?? '' })
+  const cached = orderListCache.get(cacheKey)
+  if (cached && Date.now() - cached.loadedAt < ORDER_LIST_CACHE_MS) return cached.orders
+  const pending = orderListRequests.get(cacheKey)
+  if (pending) return pending
+
+  const request = (async () => {
   let q = supabase
     .from('orders')
-    .select(WITH_ROWS)
+    .select(ORDER_LIST_COLS)
     .eq('workshop_id', currentWorkshopId()).in('status', o.statuses)
     .order('created_at', { ascending: false })
     .limit(300)
@@ -92,7 +117,13 @@ export async function listOrders(o: { statuses: OrderStatus[]; search?: string; 
   if (s) q = q.or(`customer_name.ilike.%${s}%,phone.ilike.%${s}%,number.ilike.%${s}%`)
   const { data, error } = await q
   if (error) throw error
-  return (data ?? []).map(norm)
+    const orders = (data ?? []).map(norm)
+    orderListCache.set(cacheKey, { loadedAt: Date.now(), orders })
+    return orders
+  })()
+  orderListRequests.set(cacheKey, request)
+  try { return await request }
+  finally { orderListRequests.delete(cacheKey) }
 }
 
 export async function listPbBatch(includePrinted: boolean) {
@@ -110,9 +141,15 @@ export async function listPbBatch(includePrinted: boolean) {
 }
 
 export async function getOrder(id: string) {
-  const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('workshop_id', currentWorkshopId()).eq('id', id).single()
+  const workshopId = currentWorkshopId()
+  const cacheKey = `${workshopId}:${id}`
+  const cached = orderDetailCache.get(cacheKey)
+  if (cached && Date.now() - cached.loadedAt < ORDER_DETAIL_CACHE_MS) return cached.order
+  const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('workshop_id', workshopId).eq('id', id).single()
   if (error) throw error
-  return norm(data)
+  const order = norm(data)
+  orderDetailCache.set(cacheKey, { loadedAt: Date.now(), order })
+  return order
 }
 
 // Принимает значение QR (R-009619 / Z-009619) или просто номер (009619 — берётся последний заказ с таким номером)
@@ -157,13 +194,14 @@ export async function changeStatus(orderId: string, status: OrderStatus, employe
     p_order_id: orderId, p_status: status, p_employee_id: employeeId,
   })
   if (error) throw error
+  invalidateOrderCaches()
 }
 
 export async function getPassport(orderId: string): Promise<Passport> {
   const { data, error } = await supabase.rpc('get_passport', { p_order_id: orderId })
   if (error) throw error
   const row = (data as Passport[] | null)?.[0]
-  return row ?? { series: null, number: null, issued_by: null, department_code: null, issue_date: null, birth_date: null, birth_place: null, gender: null }
+  return row ?? { series: null, number: null, issued_by: null, department_code: null, issue_date: null, birth_date: null, birth_place: null, gender: null, registration_address: null, registration_date: null }
 }
 
 export async function savePassport(orderId: string, passport: Passport) {
@@ -172,14 +210,16 @@ export async function savePassport(orderId: string, passport: Passport) {
 }
 
 export async function deleteArchivedOrder(id: string, sketchPath: string | null) {
-  const { error } = await supabase.rpc('delete_archived_order', { p_order_id: id })
+  const { error } = await supabase.rpc('delete_archived_order', { p_order_id: id, p_workshop_id: currentWorkshopId() })
   if (error) throw error
   if (sketchPath) await supabase.storage.from('orders').remove([sketchPath]).catch(() => undefined)
+  invalidateOrderCaches()
 }
 
 export async function markPbPrinted(ids: string[]) {
   const { error } = await supabase.from('orders').update({ pb_printed_at: new Date().toISOString() }).eq('workshop_id', currentWorkshopId()).in('id', ids)
   if (error) throw error
+  invalidateOrderCaches()
 }
 
 

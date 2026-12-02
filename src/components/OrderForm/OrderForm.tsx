@@ -45,13 +45,12 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [address, setAddress] = useState(o?.address ?? '')
   const [pSeries, setPSeries] = useState(edit?.passport?.series ?? '')
   const [pNumber, setPNumber] = useState(edit?.passport?.number ?? '')
-  const [passport, setPassport] = useState<Passport>(edit?.passport ?? { series: '', number: '', issued_by: '', department_code: '', issue_date: '', birth_date: '', birth_place: '', gender: '' })
+  const [passport, setPassport] = useState<Passport>(edit?.passport ?? { series: '', number: '', issued_by: '', department_code: '', issue_date: '', birth_date: '', birth_place: '', gender: '', registration_address: '', registration_date: '' })
   const [division, setDivision] = useState(o?.division ?? '')
   const [serviceCode, setServiceCode] = useState(o?.service_code ?? '')
   const [metalPrice, setMetalPrice] = useState(o?.metal_price ?? '')
   const [dueDate, setDueDate] = useState(o?.due_date ?? '')
   const [createdAt, setCreatedAt] = useState(o?.created_at?.slice(0,10) ?? new Date().toLocaleDateString('sv-SE'))
-  const [issuedAt, setIssuedAt] = useState(o?.issued_at?.slice(0,10) ?? '')
   const [sealedAt, setSealedAt] = useState(o?.sealed_at ?? '')
   const [status, setStatus] = useState<OrderStatus>(o?.status ?? 'in_progress')
   const [employeeId, setEmployeeId] = useState(o?.employee_id ?? '')
@@ -119,7 +118,8 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         prepayment: prepayment || 0,
         due_date: dueDate,
         created_at: createdAt,
-        issued_at: issuedAt || null,
+        // Keep the legacy database value unchanged; the form no longer asks for a separate handover date.
+        issued_at: o?.issued_at ?? null,
         sealed_at: sealedAt || null,
         status,
         passport_data: (!edit || edit.passport) ? { ...passport, series: pSeries.trim(), number: pNumber.trim() } : undefined,
@@ -184,7 +184,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
               <input className="rt-line w-28" inputMode="numeric" maxLength={7} value={pNumber} onChange={(e) => setPNumber(e.target.value)} />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-              {([['Кем выдан', 'issued_by'], ['Код подразделения', 'department_code'], ['Дата выдачи паспорта', 'issue_date'], ['Дата рождения', 'birth_date'], ['Место рождения', 'birth_place'], ['Пол', 'gender']] as const).map(([label, key]) => <label key={key} className="text-xs text-ink-soft">{label}<input className="input mt-1" type={key.includes('date') ? 'date' : 'text'} value={passport[key] ?? ''} onChange={(e) => setPassport({ ...passport, [key]: e.target.value })} /></label>)}
+              {([['Кем выдан', 'issued_by'], ['Код подразделения', 'department_code'], ['Дата выдачи паспорта', 'issue_date'], ['Дата рождения', 'birth_date'], ['Место рождения', 'birth_place'], ['Пол', 'gender'], ['Адрес регистрации', 'registration_address'], ['Дата регистрации', 'registration_date']] as const).map(([label, key]) => <label key={key} className="text-xs text-ink-soft">{label}<input className="input mt-1" type={key.includes('date') ? 'date' : 'text'} value={passport[key] ?? ''} onChange={(e) => setPassport({ ...passport, [key]: e.target.value })} /></label>)}
             </div>
           </div>
 
@@ -205,10 +205,9 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                 )}
                 <tr><td className="px-2 py-1.5">Дата приема заказа</td><td><input className="rt-input" type="date" value={createdAt} onChange={(e) => setCreatedAt(e.target.value)} /></td></tr>
                 <tr>
-                  <td className="px-2 py-1.5">{repairForm ? 'Дата исполн.' : 'Дата выполнения'}</td>
+                  <td className="px-2 py-1.5">Дата выполнения</td>
                   <td><input className="rt-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></td>
                 </tr>
-                <tr><td className="px-2 py-1.5">Дата отдачи</td><td><input className="rt-input" type="date" value={issuedAt} onChange={(e) => setIssuedAt(e.target.value)} /></td></tr>
                 <tr><td className="px-2 py-1.5">Дата опломбирования</td><td><input className="rt-input" type="date" value={sealedAt} onChange={(e) => setSealedAt(e.target.value)} /></td></tr>
               </tbody>
             </table>

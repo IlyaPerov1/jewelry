@@ -72,6 +72,7 @@ export interface Passport {
   series: string | null; number: string | null; issued_by: string | null
   department_code: string | null; issue_date: string | null; birth_date: string | null
   birth_place: string | null; gender: string | null
+  registration_address: string | null; registration_date: string | null
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {

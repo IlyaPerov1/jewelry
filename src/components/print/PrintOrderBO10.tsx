@@ -64,7 +64,6 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
               <tr><td>Подразделение</td><td>{order.division}</td></tr>
               <tr><td>Код услуги</td><td>{order.service_code}</td></tr>
               <tr><td>Дата приема заказа</td><td>{dateRu(order.created_at)}</td></tr>
-              <tr><td>Дата отдачи</td><td>{dateRu(order.issued_at)}</td></tr>
               <tr><td>Дата опломбирования</td><td>{dateRu(order.sealed_at)}</td></tr>
               <tr><td>Дата выполнения</td><td>{dateRu(order.due_date)}</td></tr>
             </tbody>

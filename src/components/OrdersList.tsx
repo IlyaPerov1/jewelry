@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { deleteArchivedOrder, listOrders } from '../api/orders'
+import { deleteArchivedOrder, getOrder, listOrders } from '../api/orders'
 import { applyStatus } from '../lib/orderActions'
 import { dateRu, itemsTotal, money, orderLabel, todayISO } from '../lib/format'
 import { TYPE_LABEL, type Order, type OrderStatus, type OrderType } from '../types/db'
@@ -16,6 +16,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [completing, setCompleting] = useState<Order | null>(null)
+  const [loadingCompletion, setLoadingCompletion] = useState(false)
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 300)
@@ -51,6 +52,13 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось сменить статус')
     }
+  }
+
+  async function startCompleting(order: Order) {
+    setLoadingCompletion(true)
+    try { setCompleting(await getOrder(order.id)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Не удалось загрузить заказ') }
+    finally { setLoadingCompletion(false) }
   }
 
   const today = todayISO()
@@ -94,11 +102,11 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                 <div className="mt-1 truncate">{o.customer_name} · {o.phone}</div>
                 <div className="truncate text-sm text-ink-soft">
                   {(o.order_materials ?? []).map((i) => i.name).filter(Boolean).join(', ') || (o.order_works ?? []).map((w) => w.name).filter(Boolean).join(', ')} — {money(itemsTotal(o.order_works ?? []))}
-                  {o.due_date ? ` · срок ${dateRu(o.due_date)}` : ''}
+                  {o.due_date ? ` · выполнение ${dateRu(o.due_date)}` : ''}
                 </div>
               </Link>
               <div className="flex flex-wrap gap-2">
-                {o.status === 'in_progress' && <button className="btn-primary" onClick={() => setCompleting(o)}>Готов</button>}
+                {o.status === 'in_progress' && <button className="btn-primary" disabled={loadingCompletion} onClick={() => startCompleting(o)}>{loadingCompletion ? 'Загрузка…' : 'Готов'}</button>}
                 {o.status === 'ready' && <button className="btn-primary" onClick={() => change(o, 'issued')}>Выдан</button>}
                 {(o.status === 'in_progress' || o.status === 'ready') && (
                   <button className="btn-danger" onClick={() => change(o, 'refused')}>Отказ</button>
