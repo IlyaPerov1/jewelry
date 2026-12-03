@@ -1,6 +1,6 @@
-/* Общие формы остаются на A4; наряд БО-10 отдельно печатается на A5 альбомом. */
-@page { size: A4 landscape; margin: 8mm; }
-@page bo3 { size: A4 portrait; margin: 10mm; }
+/* Заказы БО-10 печатаются на A5 альбомом; для квитанции ниже задан портретный A5. */
+@page { size: A5 landscape; margin: 4mm; }
+@page bo3 { size: A5 portrait; margin: 4mm; }
 
 .bo { font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; color: #000; line-height: 1.25; }
 .bo * { box-sizing: border-box; }
@@ -13,11 +13,11 @@
 .bo .copy-label { font-size: 8.5pt; font-style: italic; text-align: right; }
 
 /* одна форма = одна страница */
-.bo-page { page-break-after: always; break-after: page; }
+.bo-page { page-break-after: always; break-after: page; break-inside: avoid; page-break-inside: avoid; }
 .bo-page:last-child { page-break-after: auto; break-after: auto; }
 .bo:not(.bo-landscape) { page: bo3; }
 
-/* БО-3: два экземпляра на одном листе A4, разделённых линией отреза */
+/* БО-3: два экземпляра на одном листе A5, разделённых линией отреза */
 .bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; }
 .bo-half + .bo-half { border-top: 1px dashed #000; padding-top: 5mm; }
 
@@ -26,11 +26,11 @@
 
 @media print {
   html, body { background: #fff !important; }
-  /* Сохраняем пропорции макета A4 и уменьшаем его до полезной области A5. */
-  .bo-landscape { width: 139%; zoom: 0.72; }
+  /* Масштабируем обе формы A4-пропорций, чтобы каждая помещалась на лист A5. */
+  .bo-page { width: 139%; zoom: 0.72; }
 }
 
-/* ===== БО-10 ДМ: один лист A5 альбомом ===== */
+/* ===== БО-10 ДМ и Б/Н: один лист A5 альбомом на экземпляр ===== */
 @page bo10 { size: A5 landscape; margin: 4mm; }
 .bo-landscape { page: bo10; break-inside: avoid; page-break-inside: avoid; }
 .bo10 { font-size: 9pt; }
