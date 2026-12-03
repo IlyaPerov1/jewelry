@@ -15,11 +15,11 @@ export default function HomePage() {
     return () => window.removeEventListener(ORDERS_CHANGED_EVENT, load)
   }, [])
 
-  const Stat = ({ label, value, tone }: { label: string; value?: number; tone: string }) => (
-    <div className={`rounded-lg border p-4 ${tone}`}>
+  const Stat = ({ label, value, tone, to }: { label: string; value?: number; tone: string; to: string }) => (
+    <Link to={to} aria-label={`${label}: ${value ?? 'загрузка'}. Открыть список заказов`} className={`block rounded-lg border p-4 transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${tone}`}>
       <div className="text-3xl font-bold">{value ?? '…'}</div>
       <div className="text-sm">{label}</div>
-    </div>
+    </Link>
   )
 
   return (
@@ -40,9 +40,9 @@ export default function HomePage() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <Stat label="В работе" value={stats?.inProgress} tone="border-brass/40 bg-brass-soft text-[#7A5A22]" />
-        <Stat label="Готово" value={stats?.ready} tone="border-brand/30 bg-brand-soft text-brand-dark" />
-        <Stat label="Просрочено" value={stats?.overdue} tone="border-danger/30 bg-danger-soft text-danger" />
+        <Stat label="В работе" value={stats?.inProgress} to="/active?status=in_progress" tone="border-brass/40 bg-brass-soft text-[#7A5A22]" />
+        <Stat label="Готово" value={stats?.ready} to="/active?status=ready" tone="border-brand/30 bg-brand-soft text-brand-dark" />
+        <Stat label="Просрочено" value={stats?.overdue} to="/active?status=in_progress&overdue=1" tone="border-danger/30 bg-danger-soft text-danger" />
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
 

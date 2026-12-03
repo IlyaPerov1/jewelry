@@ -318,7 +318,7 @@ export default function OrderPage() {
       )}
 
       {completing && (
-        <CompleteDialog order={order} onClose={() => setCompleting(false)} onDone={() => { setCompleting(false); load() }} />
+        <CompleteDialog order={order} onClose={() => setCompleting(false)} onDone={() => { void load() }} />
       )}
 
       {/* Печатная часть: видна только при печати, только на ПК. Комментарии сюда не попадают. */}

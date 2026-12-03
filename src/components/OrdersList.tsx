@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { deleteArchivedOrder, getOrder, listOrders, ORDERS_CHANGED_EVENT } from '../api/orders'
 import { applyStatus } from '../lib/orderActions'
 import { dateRu, itemsTotal, money, orderLabel, todayISO } from '../lib/format'
@@ -9,11 +9,16 @@ import StatusBadge from './StatusBadge'
 import CompleteDialog from './CompleteDialog'
 
 export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
+  const [searchParams] = useSearchParams()
   const [orders, setOrders] = useState<Order[]>([])
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   const [type, setType] = useState<OrderType | ''>('')
-  const [status, setStatus] = useState<OrderStatus | ''>('')
+  const [status, setStatus] = useState<OrderStatus | ''>(() => {
+    const requested = searchParams.get('status')
+    return mode === 'active' && (requested === 'in_progress' || requested === 'ready') ? requested : ''
+  })
+  const overdueOnly = mode === 'active' && searchParams.get('overdue') === '1'
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [completing, setCompleting] = useState<Order | null>(null)
@@ -34,14 +39,15 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
     setLoading(true)
     setError('')
     try {
-      setOrders(await listOrders({ statuses, search: debounced, type }))
+      const result = await listOrders({ statuses, search: debounced, type })
+      setOrders(overdueOnly ? result.filter((o) => o.status === 'in_progress' && !!o.due_date && o.due_date < todayISO()) : result)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка загрузки')
     } finally {
       setLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, status, debounced, type])
+  }, [mode, status, debounced, type, overdueOnly])
 
   useEffect(() => { load() }, [load])
 
@@ -74,7 +80,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">{mode === 'active' ? 'В работе' : 'Архив'}</h1>
+      <h1 className="text-2xl font-bold">{overdueOnly ? 'Просроченные заказы' : mode === 'active' ? 'В работе' : 'Архив'}</h1>
       <div className="grid gap-3 md:grid-cols-4">
         <input className="input md:col-span-2" placeholder="Поиск: ФИО, телефон или номер" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="input" value={type} onChange={(e) => setType(e.target.value as OrderType | '')}>
@@ -132,7 +138,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
         })}
       </div>
       {completing && (
-        <CompleteDialog order={completing} onClose={() => setCompleting(null)} onDone={() => { setCompleting(null); load() }} />
+        <CompleteDialog order={completing} onClose={() => setCompleting(null)} onDone={() => { void load() }} />
       )}
     </div>
   )

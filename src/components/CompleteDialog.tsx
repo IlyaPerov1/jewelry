@@ -3,6 +3,8 @@ import { markReady } from '../lib/orderActions'
 import { saveErrorMessage } from '../lib/errors'
 import type { Order, OrderMaterial, OrderWork } from '../types/db'
 import { orderLabel } from '../lib/format'
+import { getSettings } from '../api/settings'
+import { DEFAULT_READY_SMS_TEMPLATE, isIosDevice, isPhoneDevice, readySmsText, smsDraftUrl } from '../lib/sms'
 
 type MKey = 'issued_with_stone' | 'issued_without_stone' | 'metal_rest' | 'used_on_item' | 'losses'
 type WKey = 'used_weight' | 'used_sum'
@@ -29,6 +31,10 @@ export default function CompleteDialog({
   const [wRows, setWRows] = useState<OrderWork[]>(() => (order.order_works ?? []).map((w) => ({ ...w })))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [smsText, setSmsText] = useState('')
+  const [smsNotice, setSmsNotice] = useState('')
+  const [copyDone, setCopyDone] = useState(false)
   const requestAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const num = (v: string) => (v === '' ? null : Number(v))
@@ -47,7 +53,29 @@ export default function CompleteDialog({
         : crypto.randomUUID()
       requestAttemptRef.current = { fingerprint, id: requestId }
       await markReady(order, materials, works, requestId)
+      setSaved(true)
       onDone()
+      if (isPhoneDevice()) {
+        const { template, failed } = await getSettings()
+          .then((settings) => ({ template: String(settings.sms_template || DEFAULT_READY_SMS_TEMPLATE), failed: false }))
+          .catch(() => ({ template: DEFAULT_READY_SMS_TEMPLATE, failed: true }))
+        const text = readySmsText(orderLabel(order), template)
+        setSmsText(text)
+        if (failed) setSmsNotice('Не удалось загрузить шаблон из настроек — использован стандартный текст.')
+        if (isIosDevice()) {
+          try {
+            await navigator.clipboard.writeText(text)
+            setCopyDone(true)
+          } catch {
+            setSmsNotice((current) => `${current ? `${current} ` : ''}Скопируйте текст кнопкой ниже.`)
+          }
+        }
+        try {
+          window.location.href = smsDraftUrl(order.phone, text)
+        } catch (smsError) {
+          setSmsNotice((current) => `${current ? `${current} ` : ''}${smsError instanceof Error ? smsError.message : 'Не удалось открыть приложение СМС.'}`)
+        }
+      }
     } catch (e) {
       setError(saveErrorMessage(e, 'Не удалось сохранить'))
       setBusy(false)
@@ -57,6 +85,41 @@ export default function CompleteDialog({
   const Input = ({ value, onChange }: { value: number | null | undefined; onChange: (v: string) => void }) => (
     <input className="input" type="number" step="0.01" min="0" inputMode="decimal" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
   )
+
+  if (saved) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4">
+        <div className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl">
+          <h2 className="text-xl font-bold">Заказ отмечен как готовый</h2>
+          {isPhoneDevice() ? (
+            <>
+              <p className="text-sm text-ink-soft">{isIosDevice()
+                ? copyDone
+                  ? 'Текст СМС скопирован. Вставьте его в открывшемся приложении «Сообщения».'
+                  : 'На iPhone текст нельзя автоматически подставить в SMS-ссылку. Скопируйте его ниже и вставьте в «Сообщениях».'
+                : 'Открылся черновик СМС с номером клиента и текстом из настроек.'}</p>
+              {smsText && <textarea className="input" rows={3} readOnly value={smsText} aria-label="Текст SMS" />}
+              {smsNotice && <p className="text-sm text-ink-soft">{smsNotice}</p>}
+              {isIosDevice() && smsText && (
+                <button type="button" className="btn-ghost w-full" onClick={async () => {
+                  try { await navigator.clipboard.writeText(smsText); setCopyDone(true); setSmsNotice('Текст скопирован. Вставьте его в приложении СМС.') }
+                  catch { setSmsNotice('Не удалось скопировать автоматически. Нажмите и удерживайте текст выше, затем выберите «Копировать».') }
+                }}>{copyDone ? 'Скопировать текст ещё раз' : 'Скопировать текст СМС'}</button>
+              )}
+              <button type="button" className="btn-primary w-full" onClick={() => {
+                try { window.location.href = smsDraftUrl(order.phone, smsText) }
+                catch (smsError) { setSmsNotice(smsError instanceof Error ? smsError.message : 'Не удалось открыть приложение СМС.') }
+              }}>Открыть СМС ещё раз</button>
+            </>
+          ) : (
+            <p className="text-sm text-ink-soft">На компьютере приложение СМС не открывается. Если нужно написать клиенту, откройте этот заказ на телефоне.</p>
+          )}
+          <p className="text-xs text-ink-soft">Сообщение не отправляется автоматически. Проверьте текст и нажмите «Отправить» в приложении СМС.</p>
+          <button type="button" className="btn-ghost w-full" onClick={onClose}>Закрыть</button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 p-0 md:items-center md:p-4">
