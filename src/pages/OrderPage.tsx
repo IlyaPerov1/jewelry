@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  addComment, deleteComment, getOrder, getPassport, getSketchUrl, listComments, listHistory,
+  addComment, deleteComment, getOrder, getPassport, getSketchUrl, listComments, listHistory, ORDERS_CHANGED_EVENT,
 } from '../api/orders'
 import { listEmployees } from '../api/employees'
 import { applyStatus } from '../lib/orderActions'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { dateRu, dateTimeRu, itemsTotal, money, qrValue } from '../lib/format'
+import { saveErrorMessage } from '../lib/errors'
 import {
   STATUS_LABEL, TYPE_LABEL,
   type Employee, type HistoryRow, type Order, type OrderComment, type OrderStatus, type Passport,
@@ -41,21 +42,48 @@ export default function OrderPage() {
 
   const load = useCallback(async () => {
     if (!id) return
+    setError('')
     try {
+      // Start the employee lookup while the main order request is in flight.
+      // The order card can render as soon as its primary record arrives.
+      const employeesPromise = listEmployees(true).then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      )
       const o = await getOrder(id)
       setOrder(o)
-      const [emps, hist, comms] = await Promise.all([listEmployees(true), listHistory(id), listComments(id)])
-      setEmployees(emps)
-      setHistory(hist)
-      setComments(comms)
-      if (o.sketch_path) setSketchUrl(await getSketchUrl(o.sketch_path))
-      setPassport(await getPassport(id).catch(() => null))
+      const [employees, hist, comms, passportData, sketch] = await Promise.all([
+        employeesPromise,
+        listHistory(id).then((value) => ({ value }), (error) => ({ error })),
+        listComments(id).then((value) => ({ value }), (error) => ({ error })),
+        getPassport(id).then((value) => ({ value }), (error) => ({ error })),
+        o.sketch_path
+          ? getSketchUrl(o.sketch_path).then((value) => ({ value }), (error) => ({ error }))
+          : Promise.resolve({ value: null }),
+      ])
+      if ('value' in employees) setEmployees(employees.value)
+      if ('value' in hist) setHistory(hist.value)
+      if ('value' in comms) setComments(comms.value)
+      if ('value' in passportData) setPassport(passportData.value)
+      if ('value' in sketch) setSketchUrl(sketch.value)
+      if ([employees, hist, comms, passportData, sketch].some((result) => 'error' in result)) {
+        setError('Часть данных заказа не загрузилась. Проверьте соединение и откройте заказ ещё раз.')
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось загрузить заказ')
     }
   }, [id, mobile])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const changedId = (event as CustomEvent<{ id?: string | null }>).detail?.id
+      if (!changedId || changedId === id) void load()
+    }
+    window.addEventListener(ORDERS_CHANGED_EVENT, changed)
+    return () => window.removeEventListener(ORDERS_CHANGED_EVENT, changed)
+  }, [id, load])
 
   useEffect(() => {
     if (!printPending) return
@@ -73,7 +101,7 @@ export default function OrderPage() {
       await applyStatus(order, s)
       load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось сменить статус')
+      setError(saveErrorMessage(e, 'Не удалось сменить статус'))
     }
   }
 
@@ -89,8 +117,9 @@ export default function OrderPage() {
     }
   }
 
-  if (error) return <p className="rounded-md bg-danger-soft p-3 text-danger">{error}</p>
-  if (!order) return <p className="text-ink-soft">Загрузка…</p>
+  if (!order) return error
+    ? <p className="rounded-md bg-danger-soft p-3 text-danger">{error}</p>
+    : <p className="text-ink-soft">Загрузка…</p>
 
   const empName = (eid: string | null) => employees.find((e) => e.id === eid)?.name ?? '—'
   const materials = order.order_materials ?? []
@@ -105,6 +134,7 @@ export default function OrderPage() {
   return (
     <>
       <div className="print:hidden space-y-4">
+        {error && <p className="rounded-md bg-danger-soft p-3 text-sm text-danger">{error}</p>}
         <Link to="/active" className="text-sm text-ink-soft hover:text-ink">← К списку</Link>
 
         <div className="card flex flex-wrap items-start justify-between gap-4">

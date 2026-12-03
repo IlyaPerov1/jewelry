@@ -12,8 +12,10 @@ export default function EditOrderPage() {
     if (!id) return
     ;(async () => {
       try {
-        const order = await getOrder(id)
-        const passport = await getPassport(id).catch(() => null)
+        const [order, passport] = await Promise.all([
+          getOrder(id),
+          getPassport(id).catch(() => null),
+        ])
         const sketchUrl = order.sketch_path ? await getSketchUrl(order.sketch_path) : null
         setInit({ order, passport, sketchUrl })
       } catch (e) {

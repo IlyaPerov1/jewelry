@@ -1,7 +1,9 @@
 import { currentWorkshopId, supabase } from './supabase'
 import type { Employee } from '../types/db'
 
-const CACHE_MS = 15_000
+// Employee lists change rarely and are reused on several screens. Keep them briefly
+// so navigation does not trigger another round trip over a slow VPN.
+const CACHE_MS = 30_000
 const cache = new Map<string, { savedAt: number; employees: Employee[] }>()
 
 function clearWorkshopCache(workshopId: string) {

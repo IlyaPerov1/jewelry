@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createOrder, setWorks, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
+import { createOrder, updateOrder, uploadSketch, type OrderInput } from '../../api/orders'
 import { listEmployees } from '../../api/employees'
 import { dateRu, formatPhone, itemsTotal, money, nextPhone, phoneComplete, rublesInWords } from '../../lib/format'
+import { isNetworkUncertain, saveErrorMessage } from '../../lib/errors'
 import type { Employee, Order, OrderMaterial, OrderStatus, OrderType, OrderWork, Passport } from '../../types/db'
 import SketchBlock from './SketchBlock'
 import { activeWorkshop } from '../../api/workshops'
@@ -67,6 +68,11 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [uncertainCreate, setUncertainCreate] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const retryingRef = useRef(false)
+  const requestAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const uploadedSketchRef = useRef<{ file: File; path: string; uploaded: boolean } | null>(null)
 
   useEffect(() => {
     listEmployees().then((list) => {
@@ -85,6 +91,8 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (uncertainCreate && !retryingRef.current) return
+    retryingRef.current = false
     setError('')
     if (!customer.trim()) return setError('Укажите заказчика')
     if (!phoneComplete(phone)) return setError('Введите телефон полностью')
@@ -102,7 +110,17 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
     setBusy(true)
     try {
       let sketchPath: string | null = sketchMode === 'photo' ? o?.sketch_path ?? null : null
-      if (sketchMode === 'photo' && sketchFile) sketchPath = await uploadSketch(sketchFile)
+      if (sketchMode === 'photo' && sketchFile) {
+        if (uploadedSketchRef.current?.file !== sketchFile) {
+          uploadedSketchRef.current = { file: sketchFile, path: `sketches/${crypto.randomUUID()}.jpg`, uploaded: false }
+        }
+        const upload = uploadedSketchRef.current
+        sketchPath = upload.path
+        if (!upload.uploaded) {
+          await uploadSketch(sketchFile, upload.path)
+          upload.uploaded = true
+        }
+      }
 
       const base: OrderInput = {
         customer_name: customer.trim(),
@@ -122,6 +140,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         issued_at: o?.issued_at ?? null,
         sealed_at: sealedAt || null,
         status,
+        revision: o?.revision,
         passport_data: (!edit || edit.passport) ? { ...passport, series: pSeries.trim(), number: pNumber.trim() } : undefined,
       }
       if (!edit || edit.passport) {
@@ -129,17 +148,26 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         base.passport_number = pNumber.trim()
       }
 
+      const fingerprint = JSON.stringify({ base, cleanM, cleanW, comment: edit ? '' : comment })
+      if (!edit && uncertainCreate && requestAttemptRef.current?.fingerprint !== fingerprint) {
+        throw new Error('Для защиты от дубля не меняйте данные после неопределённого ответа. Повторите исходное сохранение.')
+      }
+      const requestId = requestAttemptRef.current?.fingerprint === fingerprint
+        ? requestAttemptRef.current.id
+        : crypto.randomUUID()
+      requestAttemptRef.current = { fingerprint, id: requestId }
+
       if (edit && o) {
-        await updateOrder(o.id, base, cleanM, cleanW)
-        if (repair) await setWorks(o.id, cleanW)
+        await updateOrder(o.id, base, cleanM, cleanW, requestId)
         nav(`/order/${o.id}`)
       } else {
-        const res = await createOrder({ ...base, type }, cleanM, cleanW, comment)
-        if (repair) await setWorks(res.id, cleanW)
+        const res = await createOrder({ ...base, type }, cleanM, cleanW, comment, requestId)
+        setUncertainCreate(false)
         nav(`/order/${res.id}`)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить')
+      if (!edit) setUncertainCreate(isNetworkUncertain(err))
+      setError(saveErrorMessage(err, 'Не удалось сохранить'))
       setBusy(false)
     }
   }
@@ -150,7 +178,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const headDate = dateRu(o ? o.created_at : new Date().toISOString())
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form ref={formRef} onSubmit={submit} className="space-y-4">
       <div className="card space-y-5 !p-5 md:!p-6">
         {/* ---------- Шапка бланка ---------- */}
         <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
@@ -445,6 +473,17 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         </button>
         {edit && <button type="button" className="btn-ghost" onClick={() => nav(`/order/${o!.id}`)}>Отмена</button>}
       </div>
+      {uncertainCreate && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/60 p-4" role="presentation">
+          <div className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl" role="alertdialog" aria-modal="true" aria-labelledby="uncertain-save-title">
+            <h2 id="uncertain-save-title" className="text-lg font-semibold">Не пришёл ответ о сохранении</h2>
+            <p className="text-sm text-ink-soft">Чтобы не создать дубль, форма заблокирована. Повторная попытка проверит тот же запрос и не создаст второй заказ.</p>
+            <button type="button" className="btn-primary" disabled={busy} onClick={() => { retryingRef.current = true; formRef.current?.requestSubmit() }}>
+              {busy ? 'Проверяю сохранение…' : 'Безопасно проверить ещё раз'}
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   )
 }

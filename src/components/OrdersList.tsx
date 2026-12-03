@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { deleteArchivedOrder, getOrder, listOrders } from '../api/orders'
+import { deleteArchivedOrder, getOrder, listOrders, ORDERS_CHANGED_EVENT } from '../api/orders'
 import { applyStatus } from '../lib/orderActions'
 import { dateRu, itemsTotal, money, orderLabel, todayISO } from '../lib/format'
+import { saveErrorMessage } from '../lib/errors'
 import { TYPE_LABEL, type Order, type OrderStatus, type OrderType } from '../types/db'
 import StatusBadge from './StatusBadge'
 import CompleteDialog from './CompleteDialog'
@@ -44,20 +45,26 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
 
   useEffect(() => { load() }, [load])
 
+  useEffect(() => {
+    const changed = () => { void load() }
+    window.addEventListener(ORDERS_CHANGED_EVENT, changed)
+    return () => window.removeEventListener(ORDERS_CHANGED_EVENT, changed)
+  }, [load])
+
   async function change(o: Order, s: Exclude<OrderStatus, 'ready'>) {
     if (s === 'refused' && !window.confirm(`Отметить заказ ${orderLabel(o)} как «Отказ»?`)) return
     try {
       await applyStatus(o, s)
       load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось сменить статус')
+      setError(saveErrorMessage(e, 'Не удалось сменить статус'))
     }
   }
 
   async function startCompleting(order: Order) {
     setLoadingCompletion(true)
     try { setCompleting(await getOrder(order.id)) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Не удалось загрузить заказ') }
+    catch (e) { setError(saveErrorMessage(e, 'Не удалось загрузить заказ')) }
     finally { setLoadingCompletion(false) }
   }
 

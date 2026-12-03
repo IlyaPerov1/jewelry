@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getStats } from '../api/orders'
+import { getStats, ORDERS_CHANGED_EVENT } from '../api/orders'
 import { useIsMobile } from '../hooks/useIsMobile'
 
 export default function HomePage() {
@@ -9,7 +9,10 @@ export default function HomePage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    getStats().then(setStats).catch((e) => setError(e.message))
+    const load = () => getStats().then(setStats).catch((e) => setError(e.message))
+    load()
+    window.addEventListener(ORDERS_CHANGED_EVENT, load)
+    return () => window.removeEventListener(ORDERS_CHANGED_EVENT, load)
   }, [])
 
   const Stat = ({ label, value, tone }: { label: string; value?: number; tone: string }) => (

@@ -7,20 +7,28 @@ import type {
 
 // Паспортные колонки закрыты от чтения, поэтому "select *" использовать нельзя.
 const ORDER_COLS =
-  'id,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
+  'id,revision,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
 const WITH_ROWS = `${ORDER_COLS},order_materials(*),order_works(*)`
 // Archive and active lists only show these fields. Avoid downloading every detail column and
 // every material/work field for as many as 300 rows, especially on slow or VPN connections.
 const ORDER_LIST_COLS =
-  'id,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_path,prepayment,due_date,created_at,order_materials(name),order_works(name,price)'
-const ORDER_LIST_CACHE_MS = 5_000
-const ORDER_DETAIL_CACHE_MS = 10_000
+  'id,revision,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_path,prepayment,due_date,created_at,order_materials(name),order_works(name,price)'
+// Reusing recently loaded data makes back-and-forth navigation usable on a slow VPN.
+// Every local order mutation invalidates both caches below.
+const ORDER_LIST_CACHE_MS = 30_000
+const ORDER_DETAIL_CACHE_MS = 30_000
 const orderListCache = new Map<string, { loadedAt: number; orders: Order[] }>()
 const orderListRequests = new Map<string, Promise<Order[]>>()
 const orderDetailCache = new Map<string, { loadedAt: number; order: Order }>()
+const statusRequestIds = new Map<string, string>()
+let cacheGeneration = 0
 
-function invalidateOrderCaches() {
+export const ORDERS_CHANGED_EVENT = 'yuvelirika:orders-changed'
+
+export function invalidateOrderCaches() {
+  cacheGeneration += 1
   orderListCache.clear()
+  orderListRequests.clear()
   orderDetailCache.clear()
 }
 
@@ -54,6 +62,7 @@ export interface OrderInput {
   sealed_at?: string | null
   created_at?: string
   status?: OrderStatus
+  revision?: number
 }
 
 export async function createOrder(
@@ -61,28 +70,24 @@ export async function createOrder(
   materials: OrderMaterial[],
   works: OrderWork[],
   comment: string,
+  requestId: string,
 ) {
-  const { data, error } = await supabase.rpc('create_order', {
-    p_order: { ...order, workshop_id: currentWorkshopId() }, p_materials: materials, p_works: works, p_comment: comment || null,
+  const { data, error } = await supabase.rpc('create_order_v2', {
+    p_order: { ...order, workshop_id: currentWorkshopId() }, p_materials: materials, p_works: works,
+    p_comment: comment || null, p_request_id: requestId,
   })
   if (error) throw error
   invalidateOrderCaches()
   return data as { id: string; number: string | null }
 }
 
-export async function updateOrder(id: string, order: OrderInput, materials: OrderMaterial[], works: OrderWork[]) {
-  const { error } = await supabase.rpc('update_order', {
-    p_order_id: id, p_order: order, p_materials: materials, p_works: works,
+export async function updateOrder(id: string, order: OrderInput, materials: OrderMaterial[], works: OrderWork[], requestId: string) {
+  if (order.revision == null) throw new Error('Не удалось проверить версию заказа. Закройте форму и откройте заказ заново.')
+  const { error } = await supabase.rpc('save_order_v2', {
+    p_order_id: id, p_workshop_id: currentWorkshopId(), p_expected_revision: order.revision,
+    p_request_id: requestId, p_order: order, p_materials: materials, p_works: works,
   })
   if (error) throw error
-  if (order.passport_data) await savePassport(id, order.passport_data)
-  if (order.created_at || order.issued_at !== undefined || order.sealed_at !== undefined || order.status) {
-    const { error: metaError } = await supabase.rpc('set_order_meta', {
-      p_order_id: id, p_created_at: order.created_at ?? null, p_issued_at: order.issued_at ?? null,
-      p_sealed_at: order.sealed_at ?? null, p_status: order.status ?? null,
-    })
-    if (metaError) throw metaError
-  }
   invalidateOrderCaches()
 }
 
@@ -92,20 +97,24 @@ export async function setWorks(id: string, works: OrderWork[]) {
   invalidateOrderCaches()
 }
 
-export async function completeOrder(id: string, materials: OrderMaterial[]) {
-  const { error } = await supabase.rpc('complete_order', { p_order_id: id, p_materials: materials })
+export async function completeOrder(order: Order, materials: OrderMaterial[], works: OrderWork[], requestId: string) {
+  const { error } = await supabase.rpc('complete_order_v2', {
+    p_order_id: order.id, p_workshop_id: currentWorkshopId(), p_expected_revision: order.revision,
+    p_request_id: requestId, p_materials: materials, p_works: works,
+  })
   if (error) throw error
   invalidateOrderCaches()
 }
 
-export async function listOrders(o: { statuses: OrderStatus[]; search?: string; type?: OrderType | '' }) {
+export async function listOrders(o: { statuses: OrderStatus[]; search?: string; type?: OrderType | '' }): Promise<Order[]> {
   const cacheKey = JSON.stringify({ workshopId: currentWorkshopId(), statuses: o.statuses, search: o.search ?? '', type: o.type ?? '' })
   const cached = orderListCache.get(cacheKey)
   if (cached && Date.now() - cached.loadedAt < ORDER_LIST_CACHE_MS) return cached.orders
   const pending = orderListRequests.get(cacheKey)
   if (pending) return pending
 
-  const request = (async () => {
+  const generation = cacheGeneration
+  const request: Promise<Order[]> = (async () => {
   let q = supabase
     .from('orders')
     .select(ORDER_LIST_COLS)
@@ -118,12 +127,13 @@ export async function listOrders(o: { statuses: OrderStatus[]; search?: string; 
   const { data, error } = await q
   if (error) throw error
     const orders = (data ?? []).map(norm)
+    if (generation !== cacheGeneration) return listOrders(o)
     orderListCache.set(cacheKey, { loadedAt: Date.now(), orders })
     return orders
   })()
   orderListRequests.set(cacheKey, request)
   try { return await request }
-  finally { orderListRequests.delete(cacheKey) }
+  finally { if (orderListRequests.get(cacheKey) === request) orderListRequests.delete(cacheKey) }
 }
 
 export async function listPbBatch(includePrinted: boolean) {
@@ -145,8 +155,10 @@ export async function getOrder(id: string) {
   const cacheKey = `${workshopId}:${id}`
   const cached = orderDetailCache.get(cacheKey)
   if (cached && Date.now() - cached.loadedAt < ORDER_DETAIL_CACHE_MS) return cached.order
+  const generation = cacheGeneration
   const { data, error } = await supabase.from('orders').select(WITH_ROWS).eq('workshop_id', workshopId).eq('id', id).single()
   if (error) throw error
+  if (generation !== cacheGeneration) return getOrder(id)
   const order = norm(data)
   orderDetailCache.set(cacheKey, { loadedAt: Date.now(), order })
   return order
@@ -189,11 +201,20 @@ export async function deleteComment(id: string) {
   if (error) throw error
 }
 
-export async function changeStatus(orderId: string, status: OrderStatus, employeeId: string | null) {
-  const { error } = await supabase.rpc('change_order_status', {
-    p_order_id: orderId, p_status: status, p_employee_id: employeeId,
+export async function changeStatus(order: Order, status: OrderStatus, employeeId: string | null) {
+  const requestKey = `${order.id}:${order.revision}:${status}`
+  let requestId = statusRequestIds.get(requestKey)
+  if (!requestId) {
+    requestId = crypto.randomUUID()
+    statusRequestIds.set(requestKey, requestId)
+    if (statusRequestIds.size > 200) statusRequestIds.delete(statusRequestIds.keys().next().value as string)
+  }
+  const { error } = await supabase.rpc('change_order_status_v2', {
+    p_order_id: order.id, p_workshop_id: currentWorkshopId(), p_expected_revision: order.revision,
+    p_request_id: requestId, p_status: status, p_employee_id: employeeId,
   })
   if (error) throw error
+  statusRequestIds.delete(requestKey)
   invalidateOrderCaches()
 }
 
@@ -223,10 +244,9 @@ export async function markPbPrinted(ids: string[]) {
 }
 
 
-export async function uploadSketch(file: File): Promise<string> {
+export async function uploadSketch(file: File, path = `sketches/${crypto.randomUUID()}.jpg`): Promise<string> {
   const blob = await compressImage(file)
-  const path = `sketches/${crypto.randomUUID()}.jpg`
-  const { error } = await supabase.storage.from('orders').upload(path, blob, { contentType: 'image/jpeg' })
+  const { error } = await supabase.storage.from('orders').upload(path, blob, { contentType: 'image/jpeg', upsert: true })
   if (error) throw error
   return path
 }

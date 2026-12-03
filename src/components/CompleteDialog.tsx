@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { setWorks } from '../api/orders'
+import { useRef, useState } from 'react'
 import { markReady } from '../lib/orderActions'
+import { saveErrorMessage } from '../lib/errors'
 import type { Order, OrderMaterial, OrderWork } from '../types/db'
 import { orderLabel } from '../lib/format'
 
@@ -29,6 +29,7 @@ export default function CompleteDialog({
   const [wRows, setWRows] = useState<OrderWork[]>(() => (order.order_works ?? []).map((w) => ({ ...w })))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const requestAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const num = (v: string) => (v === '' ? null : Number(v))
   const setM = (i: number, key: MKey, v: string) => setMRows((r) => r.map((x, k) => (k === i ? { ...x, [key]: num(v) } : x)))
@@ -38,11 +39,17 @@ export default function CompleteDialog({
     setBusy(true)
     setError('')
     try {
-      if (repair) await setWorks(order.id, wRows)
-      await markReady(order, repair ? [] : mRows)
+      const materials = repair ? [] : mRows
+      const works = repair ? wRows : []
+      const fingerprint = JSON.stringify({ materials, works })
+      const requestId = requestAttemptRef.current?.fingerprint === fingerprint
+        ? requestAttemptRef.current.id
+        : crypto.randomUUID()
+      requestAttemptRef.current = { fingerprint, id: requestId }
+      await markReady(order, materials, works, requestId)
       onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось сохранить')
+      setError(saveErrorMessage(e, 'Не удалось сохранить'))
       setBusy(false)
     }
   }

@@ -25,7 +25,21 @@ export default defineConfig({
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: { navigateFallback: 'index.html' },
+      workbox: {
+        navigateFallback: 'index.html',
+        // Cache small shell assets on install. Hashed scripts are cached as they
+        // are actually opened, so the service worker does not download every screen
+        // over a slow VPN immediately after the first visit.
+        globPatterns: ['**/*.{html,css,svg,png,webmanifest}'],
+        runtimeCaching: [{
+          urlPattern: ({ request, url }) => request.destination === 'script' && url.origin === self.location.origin,
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'yuvelirika-app-scripts',
+            expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+          },
+        }],
+      },
     }),
   ],
 })

@@ -37,6 +37,7 @@ export interface OrderComment { id: string; order_id: string; text: string; crea
 
 export interface Order {
   id: string
+  revision: number
   number: string | null
   type: OrderType
   customer_name: string
