@@ -1,4 +1,6 @@
-@page { size: A4; margin: 10mm; }
+/* Заказ БО-10 печатается на A4 альбомной ориентации по умолчанию. */
+@page { size: A4 landscape; margin: 8mm; }
+@page bo3 { size: A4 portrait; margin: 10mm; }
 
 .bo { font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; color: #000; line-height: 1.25; }
 .bo * { box-sizing: border-box; }
@@ -13,6 +15,7 @@
 /* один лист A4 = одна страница */
 .bo-page { page-break-after: always; break-after: page; }
 .bo-page:last-child { page-break-after: auto; break-after: auto; }
+.bo:not(.bo-landscape) { page: bo3; }
 
 /* БО-3: два экземпляра на одном листе A4, разделённых линией отреза */
 .bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; }
