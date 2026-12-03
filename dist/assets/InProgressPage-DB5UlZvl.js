@@ -1,0 +1,1 @@
+import{j as r}from"./index-BnCLLiZE.js";import{O as t}from"./OrdersList-Dc5ovwyn.js";import"./CompleteDialog-CF7hyxNq.js";import"./errors-w7oqwVcr.js";function m(){return r.jsx(t,{mode:"active"})}export{m as default};

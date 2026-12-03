@@ -1,0 +1,1 @@
+import{c as t,j as e,N as a}from"./index-BnCLLiZE.js";import{O as o}from"./OrderForm-L_c4SjeH.js";import"./employees-CMWMFpUm.js";import"./errors-w7oqwVcr.js";function p(){const{type:r}=t();return r!=="repair"&&r!=="custom"&&r!=="unnumbered"?e.jsx(a,{to:"/",replace:!0}):e.jsx(o,{type:r})}export{p as default};
