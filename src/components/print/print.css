@@ -1,4 +1,4 @@
-/* Заказ БО-10 печатается на A4 альбомной ориентации по умолчанию. */
+/* Общие формы остаются на A4; наряд БО-10 отдельно печатается на A5 альбомом. */
 @page { size: A4 landscape; margin: 8mm; }
 @page bo3 { size: A4 portrait; margin: 10mm; }
 
@@ -12,7 +12,7 @@
 .bo .sign > div { flex: 1; border-top: 1px solid #000; padding-top: 1mm; font-size: 8.5pt; text-align: center; }
 .bo .copy-label { font-size: 8.5pt; font-style: italic; text-align: right; }
 
-/* один лист A4 = одна страница */
+/* одна форма = одна страница */
 .bo-page { page-break-after: always; break-after: page; }
 .bo-page:last-child { page-break-after: auto; break-after: auto; }
 .bo:not(.bo-landscape) { page: bo3; }
@@ -26,11 +26,13 @@
 
 @media print {
   html, body { background: #fff !important; }
+  /* Сохраняем пропорции макета A4 и уменьшаем его до полезной области A5. */
+  .bo-landscape { width: 139%; zoom: 0.72; }
 }
 
-/* ===== БО-10 ДМ: альбомный A4 ===== */
-@page bo10 { size: A4 landscape; margin: 8mm; }
-.bo-landscape { page: bo10; }
+/* ===== БО-10 ДМ: один лист A5 альбомом ===== */
+@page bo10 { size: A5 landscape; margin: 4mm; }
+.bo-landscape { page: bo10; break-inside: avoid; page-break-inside: avoid; }
 .bo10 { font-size: 9pt; }
 .bo10 table { table-layout: fixed; }
 .bo10 th, .bo10 td { border: 1.2px solid #000; padding: 1px 3px; }
