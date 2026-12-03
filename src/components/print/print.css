@@ -1,6 +1,6 @@
 /* Заказы БО-10 печатаются на A5 альбомом; для квитанции ниже задан портретный A5. */
 @page { size: A5 landscape; margin: 4mm; }
-@page bo3 { size: A5 portrait; margin: 4mm; }
+@page bo3 { size: A5 landscape; margin: 4mm; }
 
 .bo { font-family: 'Times New Roman', Times, serif; font-size: 10.5pt; color: #000; line-height: 1.25; }
 .bo * { box-sizing: border-box; }
@@ -17,9 +17,9 @@
 .bo-page:last-child { page-break-after: auto; break-after: auto; }
 .bo:not(.bo-landscape) { page: bo3; }
 
-/* БО-3: два экземпляра на одном листе A5, разделённых линией отреза */
-.bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; }
-.bo-half + .bo-half { border-top: 1px dashed #000; padding-top: 5mm; }
+/* БО-3: выбранный экземпляр занимает отдельный лист A5 альбомом. */
+.bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; break-after: page; page-break-after: always; }
+.bo-half:last-child { break-after: auto; page-break-after: auto; }
 
 .bo-sketch { border: 1px solid #000; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .bo-sketch img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -28,7 +28,6 @@
   html, body { background: #fff !important; }
   /* Каждый макет масштабируется ровно один раз с A4 до A5, без дополнительного
      автоматического уменьшения браузером из-за переполнения ширины. */
-  .bo-page:not(.bo-landscape) { width: 190mm; zoom: 0.70; }
   .bo-landscape { width: 281mm; zoom: 0.70; }
 }
 
