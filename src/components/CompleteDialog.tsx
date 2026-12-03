@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { markReady } from '../lib/orderActions'
 import { saveErrorMessage } from '../lib/errors'
 import type { Order, OrderMaterial, OrderWork } from '../types/db'
@@ -36,6 +36,14 @@ export default function CompleteDialog({
   const [smsNotice, setSmsNotice] = useState('')
   const [copyDone, setCopyDone] = useState(false)
   const requestAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const smsTemplateRef = useRef<Promise<{ template: string; failed: boolean }> | null>(null)
+
+  useEffect(() => {
+    if (!isPhoneDevice()) return
+    smsTemplateRef.current = getSettings()
+      .then((settings) => ({ template: String(settings.sms_template || DEFAULT_READY_SMS_TEMPLATE), failed: false }))
+      .catch(() => ({ template: DEFAULT_READY_SMS_TEMPLATE, failed: true }))
+  }, [])
 
   const num = (v: string) => (v === '' ? null : Number(v))
   const setM = (i: number, key: MKey, v: string) => setMRows((r) => r.map((x, k) => (k === i ? { ...x, [key]: num(v) } : x)))
@@ -56,9 +64,7 @@ export default function CompleteDialog({
       setSaved(true)
       onDone()
       if (isPhoneDevice()) {
-        const { template, failed } = await getSettings()
-          .then((settings) => ({ template: String(settings.sms_template || DEFAULT_READY_SMS_TEMPLATE), failed: false }))
-          .catch(() => ({ template: DEFAULT_READY_SMS_TEMPLATE, failed: true }))
+        const { template, failed } = await (smsTemplateRef.current ?? Promise.resolve({ template: DEFAULT_READY_SMS_TEMPLATE, failed: true }))
         const text = readySmsText(orderLabel(order), template)
         setSmsText(text)
         if (failed) setSmsNotice('Не удалось загрузить шаблон из настроек — использован стандартный текст.')
