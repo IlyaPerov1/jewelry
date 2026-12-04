@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp deployed app version
+        run: printf '{"version":"%s"}\n' "$GITHUB_SHA" > public/version.json
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -28,6 +30,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_MASTER_EMAIL: ${{ secrets.VITE_MASTER_EMAIL }}
+          VITE_APP_VERSION: ${{ github.sha }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

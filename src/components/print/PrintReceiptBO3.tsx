@@ -3,8 +3,13 @@ import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order } from '../../types/db'
 import { activeWorkshop } from '../../api/workshops'
 
-const COPIES = ['1 экз. Квитанция', '2 экз. Копия квитанции']
+const COPIES = ['Экземпляр заказчика', 'Экземпляр мастерской']
 const n = (v: number | null | undefined) => (v == null ? '' : v)
+function copyLabel(copy: string, index: number) {
+  if (copy.includes('заказчика')) return 'Экземпляр 1'
+  if (copy.includes('мастерской')) return 'Экземпляр 2'
+  return `Экземпляр ${index + 1}`
+}
 const CONSENT =
   'Даю свое согласие на получение рекламно-информационных рассылок посредством SMS-сервисов с возможностью отписаться от нее в любой момент, на передачу данных третьим лицам, поскольку подтверждения наличия такого согласия может потребовать оператор сотовой связи или регулятор, согласие абонента на обработку персональных данных.'
 
@@ -16,7 +21,7 @@ export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }
   const rows = Array.from({ length: Math.max(5, works.length) }, (_, i) => works[i])
   return (
     <div className="bo bo-page">
-      {copies.map((copy) => (
+      {copies.map((copy, index) => (
         <div className="bo-half" key={copy} style={{ fontSize: '8.5pt' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div style={{ lineHeight: 1.25 }}>
@@ -28,10 +33,7 @@ export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }
               {order.metal_price && <div>Актуальная цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>}
             </div>
             <div style={{ fontSize: '15pt', fontStyle: 'italic', fontWeight: 'bold', letterSpacing: 1 }}>мастерская Ювелирика</div>
-            <div style={{ textAlign: 'right', fontSize: '7.5pt' }}>
-              1 экз. Квитанция<br />2 экз. Копия квитанции
-              <div style={{ marginTop: '2mm', fontStyle: 'italic' }}>{copy}</div>
-            </div>
+            <div style={{ textAlign: 'right', fontSize: '7.5pt', marginTop: '2mm', fontStyle: 'italic' }}>{copyLabel(copy, index)}</div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', margin: '2mm 0' }}>
