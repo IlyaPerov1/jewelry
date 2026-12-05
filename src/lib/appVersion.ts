@@ -3,7 +3,38 @@ import { registerSW } from 'virtual:pwa-register'
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || 'development'
 const UPDATE_ATTEMPT_KEY = 'yuvelirika.appVersion.updateAttempt'
 const VERSION_CHECK_TIMEOUT_MS = 1200
-const updateServiceWorker = registerSW({ immediate: true })
+const SERVICE_WORKER_CHECK_INTERVAL_MS = 30 * 60 * 1000
+
+async function checkServiceWorkerForUpdates(registration: ServiceWorkerRegistration | undefined) {
+  if (!registration || !navigator.onLine) return
+  try {
+    await registration.update()
+  } catch {
+    // Keep using the current cached app when the network or VPN is unavailable.
+  }
+}
+
+const updateServiceWorker = registerSW({
+  immediate: true,
+  onRegisteredSW: (_serviceWorkerUrl, registration) => {
+    if (!registration) return
+
+    // Check periodically and when employees return to the app or regain connectivity.
+    // A new worker downloads in the background and waits until the next sign-in to activate.
+    void checkServiceWorkerForUpdates(registration)
+    window.setInterval(() => {
+      void checkServiceWorkerForUpdates(registration)
+    }, SERVICE_WORKER_CHECK_INTERVAL_MS)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void checkServiceWorkerForUpdates(registration)
+      }
+    })
+    window.addEventListener('online', () => {
+      void checkServiceWorkerForUpdates(registration)
+    })
+  },
+})
 
 export async function reloadIfNewVersionIsAvailable() {
   if (APP_VERSION === 'development') return
