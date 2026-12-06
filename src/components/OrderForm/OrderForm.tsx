@@ -46,6 +46,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [address, setAddress] = useState(o?.address ?? '')
   const [pSeries, setPSeries] = useState(edit?.passport?.series ?? '')
   const [pNumber, setPNumber] = useState(edit?.passport?.number ?? '')
+  const passportNumberRef = useRef<HTMLInputElement>(null)
   const [passport, setPassport] = useState<Passport>(edit?.passport ?? { series: '', number: '', issued_by: '', department_code: '', issue_date: '', birth_date: '', birth_place: '', gender: '', registration_address: '', registration_date: '' })
   const [division, setDivision] = useState(o?.division ?? '')
   const [serviceCode, setServiceCode] = useState(o?.service_code ?? '')
@@ -55,7 +56,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
   const [sealedAt, setSealedAt] = useState(o?.sealed_at ?? '')
   const [status, setStatus] = useState<OrderStatus>(o?.status ?? 'in_progress')
   const [employeeId, setEmployeeId] = useState(o?.employee_id ?? '')
-  const [requiresPb, setRequiresPb] = useState(o?.requires_pb ?? false)
+  const [pbDecision, setPbDecision] = useState<'none' | 'required' | 'refused'>(o?.pb_decision ?? (o?.requires_pb ? 'required' : 'none'))
   const [prepayment, setPrepayment] = useState(o?.prepayment ?? 0)
   const [materials, setMaterials] = useState<OrderMaterial[]>(
     o?.order_materials?.length ? o.order_materials.map((m) => ({ ...m })) : [emptyMaterial()],
@@ -102,7 +103,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
     const cleanM = repair
       ? o?.order_materials ?? [] // у ремонта строк металла нет; старые не трогаем
       : materials.filter((m) =>
-          m.name.trim() || m.description?.trim() || m.proba?.trim() || m.weight_actual != null || m.weight_converted != null || m.stones_weight != null)
+          m.name.trim() || m.description?.trim() || m.proba?.trim() || m.weight_actual != null || m.weight_converted != null || m.stones_weight != null || m.losses != null)
     const cleanW = works.filter((w) => w.name.trim() || w.price || (repair && w.weight != null))
     if (cleanM.length === 0 && cleanW.length === 0) return setError('Заполните хотя бы одну строку металла или работ')
     if (total > 0 && prepayment > total) return setError('Предоплата больше итоговой суммы')
@@ -130,7 +131,8 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         service_code: serviceCode.trim(),
         metal_price: metalPrice.trim(),
         employee_id: employeeId,
-        requires_pb: type !== 'repair' ? requiresPb : false,
+        requires_pb: type === 'custom' && pbDecision === 'required',
+        pb_decision: type === 'custom' ? pbDecision : 'none',
         sketch_type: sketchPath ? 'photo' : 'blank',
         sketch_path: sketchPath,
         prepayment: prepayment || 0,
@@ -184,10 +186,10 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
           <div>
             <div className="leading-snug">
-              <b className="text-lg">Ювелирная мастерская</b>
+              <b className="text-lg">Ювелирика</b>
               <div>ИНН 325003569395, ОГРН 313325611600139</div>
               <div>{workshop?.address || 'г. Брянск, ул. Емлютина, 37'}</div>
-              <div>Тел.: 8 (900) 374-11-77{repairForm && ', Viber WhatsApp 8 (910) 337-65-51'}</div>
+              <div>Тел.: 8 (910) 337-65-51</div>
             </div>
             <Field label={`Актуальная цена металла на ${headDate}:`}>
               <input className="rt-line flex-1" value={metalPrice} onChange={(e) => setMetalPrice(e.target.value)} />
@@ -207,9 +209,19 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
             </Field>
             <div className="mt-2 flex flex-wrap items-end gap-2 text-sm text-ink-soft">
               <span>Паспорт (в квитанции не печатается): серия</span>
-              <input className="rt-line w-20" inputMode="numeric" maxLength={5} value={pSeries} onChange={(e) => setPSeries(e.target.value)} />
+              <input className="rt-line w-20" inputMode="numeric" maxLength={10} value={pSeries} onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '')
+                if (digits.length > 4) {
+                  setPSeries(digits.slice(0, 4))
+                  setPNumber(digits.slice(4, 10))
+                  passportNumberRef.current?.focus()
+                } else {
+                  setPSeries(digits)
+                  if (digits.length === 4 && pSeries.length < 4) passportNumberRef.current?.focus()
+                }
+              }} />
               <span>номер</span>
-              <input className="rt-line w-28" inputMode="numeric" maxLength={7} value={pNumber} onChange={(e) => setPNumber(e.target.value)} />
+              <input ref={passportNumberRef} className="rt-line w-28" inputMode="numeric" maxLength={6} value={pNumber} onChange={(e) => setPNumber(e.target.value.replace(/\D/g, '').slice(0, 6))} />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
               {([['Кем выдан', 'issued_by'], ['Код подразделения', 'department_code'], ['Дата выдачи паспорта', 'issue_date'], ['Дата рождения', 'birth_date'], ['Место рождения', 'birth_place'], ['Пол', 'gender'], ['Адрес регистрации', 'registration_address'], ['Дата регистрации', 'registration_date']] as const).map(([label, key]) => <label key={key} className="text-xs text-ink-soft">{label}<input className="input mt-1" type={key.includes('date') ? 'date' : 'text'} value={passport[key] ?? ''} onChange={(e) => setPassport({ ...passport, [key]: e.target.value })} /></label>)}
@@ -236,7 +248,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                   <td className="px-2 py-1.5">Дата выполнения</td>
                   <td><input className="rt-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></td>
                 </tr>
-                <tr><td className="px-2 py-1.5">Дата опломбирования</td><td><input className="rt-input" type="date" value={sealedAt} onChange={(e) => setSealedAt(e.target.value)} /></td></tr>
+                <tr><td className="px-2 py-1.5">Дата опробирования</td><td><input className="rt-input" type="date" value={sealedAt} onChange={(e) => setSealedAt(e.target.value)} /></td></tr>
               </tbody>
             </table>
           </div>
@@ -247,7 +259,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
         <div>
           {!showDone && (
             <p className="mb-1 text-xs text-ink-soft">
-              Серые графы («Выдано заказчику», «Израсходовано материала») заполняются позже, когда вы нажмёте «Готов».
+              Серые графы заполняются позже, когда вы нажмёте «Готов». Потери можно указать сразу.
             </p>
           )}
           <div className="overflow-x-auto">
@@ -295,7 +307,7 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
                     <td><Num value={m.weight_converted} onChange={(v) => setM(i, { weight_converted: v })} /></td>
                     <td><Num value={m.stones_weight} onChange={(v) => setM(i, { stones_weight: v })} /></td>
                     {(['issued_with_stone', 'issued_without_stone', 'metal_rest', 'used_on_item', 'losses'] as const).map((k) =>
-                      showDone ? (
+                      (showDone || k === 'losses') ? (
                         <td key={k}><Num value={m[k]} onChange={(v) => setM(i, { [k]: v } as Partial<OrderMaterial>)} /></td>
                       ) : (
                         <td key={k} className="rt-muted"></td>
@@ -442,11 +454,21 @@ export default function OrderForm({ type, edit }: { type: OrderType; edit?: Edit
               </select>
               {employees.length === 0 && <p className="mt-1 text-xs text-danger">Сначала добавьте сотрудников в «Настройках».</p>}
             </div>
-            {(type === 'custom' || type === 'unnumbered') && (
-              <label className="flex items-center gap-2">
-                <input type="checkbox" className="h-5 w-5 accent-[#0E4D4A]" checked={requiresPb} onChange={(e) => setRequiresPb(e.target.checked)} />
-                Требуется пробирная палата
-              </label>
+            {type === 'custom' && (
+              <fieldset className="space-y-2">
+                <legend className="label">Опробирование</legend>
+                {([
+                  ['none', 'Не указывать'],
+                  ['required', 'Пробирная палата'],
+                  ['refused', 'Отказ от опробирования'],
+                ] as const).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2">
+                    <input type="radio" name="pb-decision" className="h-4 w-4 accent-[#0E4D4A]" checked={pbDecision === value} onChange={() => setPbDecision(value)} />
+                    {label}
+                  </label>
+                ))}
+                {pbDecision === 'refused' && <p className="text-xs text-ink-soft">В квитанции появится отдельная строка для подписи клиента.</p>}
+              </fieldset>
             )}
           </div>
           {edit && <label className="block md:max-w-xs"><span className="label">Статус заказа</span><select className="input" value={status} onChange={(e) => setStatus(e.target.value as OrderStatus)}><option value="in_progress">В работе</option><option value="ready">Готов</option><option value="issued">Выдан</option><option value="refused">Отказ</option></select></label>}

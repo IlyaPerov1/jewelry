@@ -33,7 +33,13 @@ export interface OrderWork {
   used_sum?: number | null     // БО-3: израсходовано металла, сумма
 }
 
-export interface OrderComment { id: string; order_id: string; text: string; created_at: string }
+export interface OrderComment {
+  id: string
+  order_id: string
+  text: string
+  created_at: string
+  images?: { path: string; url: string | null }[]
+}
 
 export interface Order {
   id: string
@@ -48,6 +54,7 @@ export interface Order {
   metal_price: string | null
   employee_id: string | null
   requires_pb: boolean
+  pb_decision: 'none' | 'required' | 'refused' | null
   status: OrderStatus
   sketch_type: 'photo' | 'blank' | null
   sketch_path: string | null

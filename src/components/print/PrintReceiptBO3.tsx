@@ -2,6 +2,7 @@ import Qr from '../Qr'
 import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order } from '../../types/db'
 import { activeWorkshop } from '../../api/workshops'
+import MessengerIcons from './MessengerIcons'
 
 const COPIES = ['Экземпляр заказчика', 'Экземпляр мастерской']
 const n = (v: number | null | undefined) => (v == null ? '' : v)
@@ -20,7 +21,7 @@ export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }
   const total = itemsTotal(works)
   const rows = Array.from({ length: Math.max(5, works.length) }, (_, i) => works[i])
   return (
-    <div className="bo bo-page">
+    <div className={`bo bo-page ${copies.length === 1 ? 'bo-single' : ''}`}>
       {copies.map((copy, index) => (
         <div className="bo-half" key={copy} style={{ fontSize: '8.5pt' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -28,8 +29,7 @@ export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }
               <div>ИП Перов Илья Андреевич</div>
               <div>ИНН 325003569395 ОГРН 313325611600139</div>
               <div>Адрес: {workshopAddress}</div>
-              <div><b>тел.: 8 (900) 374-11-77,</b></div>
-              <div><b>Viber WhatsApp 8 (910) 337-65-51</b></div>
+              <div><b>тел.: 8 (910) 337-65-51</b> <MessengerIcons /></div>
               {order.metal_price && <div>Актуальная цена металла на {dateRu(order.created_at)}: {order.metal_price}</div>}
             </div>
             <div style={{ fontSize: '15pt', fontStyle: 'italic', fontWeight: 'bold', letterSpacing: 1 }}>мастерская Ювелирика</div>
@@ -45,7 +45,7 @@ export default function PrintReceiptBO3({ order, employeeName, copies = COPIES }
             <div style={{ textAlign: 'right' }}>
               <div style={{ textDecoration: 'underline', marginBottom: '1.5mm' }}>Форма БО-3</div>
               <div>Дата приема: <u>&nbsp;{dateRu(order.created_at)}&nbsp;</u></div>
-              <div>Опломбирование: <u>&nbsp;{dateRu(order.sealed_at)}&nbsp;</u></div>
+              <div>Опробирование: <u>&nbsp;{dateRu(order.sealed_at)}&nbsp;</u></div>
               <div>Дата выполнения: <u>&nbsp;{dateRu(order.due_date)}&nbsp;</u></div>
             </div>
           </div>

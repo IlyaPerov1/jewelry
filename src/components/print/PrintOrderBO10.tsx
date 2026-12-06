@@ -2,6 +2,7 @@ import Qr from '../Qr'
 import { dateRu, itemsTotal, qrValue, rublesInWords } from '../../lib/format'
 import type { Order, Passport } from '../../types/db'
 import { activeWorkshop } from '../../api/workshops'
+import MessengerIcons from './MessengerIcons'
 
 interface Props {
   order: Order
@@ -9,6 +10,7 @@ interface Props {
   employeeName: string
   label: string // «Экземпляр заказчика» / «Экземпляр мастерской» / «Экземпляр пробирной палаты»
   sketchUrl?: string | null
+  single?: boolean
 }
 
 function Line({ label, value }: { label: string; value?: string | null }) {
@@ -22,24 +24,25 @@ function Line({ label, value }: { label: string; value?: string | null }) {
 
 /** Форма БО-10 ДМ «Наряд-заказ» (письмо Минфина России от 20.04.95 № 16-00-30-33). Альбомный A4.
  *  Комментарии к заказу в печать не попадают. */
-export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }: Props) {
+export default function PrintOrderBO10({ order, employeeName, label, sketchUrl, single }: Props) {
   const workshopAddress = activeWorkshop()?.address || 'г. Брянск, ул. Емлютина, 37'
   const materials = order.order_materials ?? []
   const works = order.order_works ?? []
   const total = itemsTotal(works)
+  const pbDecision = order.pb_decision ?? (order.requires_pb ? 'required' : 'none')
   const mRows = Array.from({ length: Math.max(4, materials.length) }, (_, i) => materials[i])
   const wRows = Array.from({ length: Math.max(4, works.length) }, (_, i) => works[i])
   const n = (v: number | null | undefined) => (v == null ? '' : v)
 
   return (
-    <div className="bo bo10 bo-page bo-landscape">
+    <div className={`bo bo10 bo-page bo-landscape ${single ? 'bo-single' : ''}`}>
       <div className="b10-head">
         <div className="b10-left">
           <div className="b10-req">
             <b style={{ fontSize: '12pt' }}>ИП Перов Илья Андреевич</b>
             <div>ИНН 325003569395, ОГРН 313325611600139</div>
             <div>{workshopAddress}</div>
-            <div>Тел.: 8 (900) 374-11-77</div>
+            <div>Тел.: 8 (910) 337-65-51 <MessengerIcons /></div>
           </div>
           <Line label={`Актуальная цена металла на ${dateRu(order.created_at)}:`} value={order.metal_price} />
           <div className="b10-title">
@@ -64,7 +67,8 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
               <tr><td>Подразделение</td><td>{order.division}</td></tr>
               <tr><td>Код услуги</td><td>{order.service_code}</td></tr>
               <tr><td>Дата приема заказа</td><td>{dateRu(order.created_at)}</td></tr>
-              <tr><td>Дата опломбирования</td><td>{dateRu(order.sealed_at)}</td></tr>
+              <tr><td>Дата опробирования</td><td>{dateRu(order.sealed_at)}</td></tr>
+              {pbDecision !== 'none' && <tr><td>Опробирование</td><td>{pbDecision === 'required' ? 'Пробирная палата' : 'Отказ от опробирования'}</td></tr>}
               <tr><td>Дата выполнения</td><td>{dateRu(order.due_date)}</td></tr>
             </tbody>
           </table>
@@ -158,7 +162,7 @@ export default function PrintOrderBO10({ order, employeeName, label, sketchUrl }
           <div className="b10-cap">сумма прописью</div>
           <Line label="Получил" value={employeeName} />
           <div className="b10-cap" style={{ paddingLeft: '18mm' }}>приемщик</div>
-          <div className="b10-agree">Со стоимостью работ и условиями выполнения заказа согласен</div>
+          <div className="b10-agree">{pbDecision === 'refused' ? 'От опробирования отказался, с условиями согласен' : 'Со стоимостью работ и условиями выполнения заказа согласен'}</div>
           <div className="b10-fill b10-tall"></div>
           <div className="b10-cap">заказчик</div>
         </div>

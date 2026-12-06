@@ -7,12 +7,12 @@ import type {
 
 // Паспортные колонки закрыты от чтения, поэтому "select *" использовать нельзя.
 const ORDER_COLS =
-  'id,revision,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
+  'id,revision,number,type,customer_name,phone,address,division,service_code,metal_price,employee_id,requires_pb,pb_decision,status,sketch_type,sketch_path,prepayment,due_date,pb_printed_at,created_at,issued_at,sealed_at'
 const WITH_ROWS = `${ORDER_COLS},order_materials(*),order_works(*)`
 // Archive and active lists only show these fields. Avoid downloading every detail column and
 // every material/work field for as many as 300 rows, especially on slow or VPN connections.
 const ORDER_LIST_COLS =
-  'id,revision,number,type,customer_name,phone,employee_id,requires_pb,status,sketch_path,prepayment,due_date,created_at,order_materials(name),order_works(name,price)'
+  'id,revision,number,type,customer_name,phone,employee_id,requires_pb,pb_decision,status,sketch_path,prepayment,due_date,created_at,order_materials(name),order_works(name,price)'
 // Reusing recently loaded data makes back-and-forth navigation usable on a slow VPN.
 // Every local order mutation invalidates both caches below.
 const ORDER_LIST_CACHE_MS = 30_000
@@ -51,6 +51,7 @@ export interface OrderInput {
   metal_price: string
   employee_id: string
   requires_pb: boolean
+  pb_decision: 'none' | 'required' | 'refused'
   sketch_type: 'photo' | 'blank'
   sketch_path: string | null
   prepayment: number
@@ -119,8 +120,13 @@ export async function listOrders(o: { statuses: OrderStatus[]; search?: string; 
     .from('orders')
     .select(ORDER_LIST_COLS)
     .eq('workshop_id', currentWorkshopId()).in('status', o.statuses)
-    .order('created_at', { ascending: false })
     .limit(300)
+  const archive = o.statuses.every((status) => status === 'issued' || status === 'refused')
+  if (archive) {
+    q = q.order('number', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false })
+  } else {
+    q = q.order('created_at', { ascending: false })
+  }
   if (o.type) q = q.eq('type', o.type)
   const s = (o.search ?? '').replace(/[,()%*\\]/g, ' ').trim()
   if (s) q = q.or(`customer_name.ilike.%${s}%,phone.ilike.%${s}%,number.ilike.%${s}%`)
@@ -188,17 +194,58 @@ export async function listComments(orderId: string) {
   const { data, error } = await supabase
     .from('order_comments').select('*').eq('order_id', orderId).order('created_at', { ascending: true })
   if (error) throw error
-  return data as OrderComment[]
+  return Promise.all((data ?? []).map(async (row: { id: string; order_id: string; text: string; created_at: string }) => {
+    let text = row.text as string
+    let paths: string[] = []
+    const marker = '__YUVELIRIKA_COMMENT_V1__:'
+    if (text.startsWith(marker)) {
+      try {
+        const payload = JSON.parse(text.slice(marker.length)) as { text?: string; images?: string[] }
+        text = payload.text ?? ''
+        paths = Array.isArray(payload.images) ? payload.images : []
+      } catch {
+        // Show malformed legacy data as plain text rather than hiding it.
+      }
+    }
+    const images = await Promise.all(paths.map(async (path) => {
+      const { data: signed } = await supabase.storage.from('orders').createSignedUrl(path, 3600)
+      return { path, url: signed?.signedUrl ?? null }
+    }))
+    return { ...row, text, images } as OrderComment
+  }))
 }
 
-export async function addComment(orderId: string, text: string) {
-  const { error } = await supabase.from('order_comments').insert({ order_id: orderId, text })
-  if (error) throw error
+export async function addComment(orderId: string, text: string, files: File[] = []) {
+  if (files.length > 5) throw new Error('Можно прикрепить не больше 5 фото')
+  const uploaded: string[] = []
+  try {
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) throw new Error('К комментарию можно прикреплять только фотографии')
+      if (file.size > 20 * 1024 * 1024) throw new Error('Размер одного фото не должен превышать 20 МБ')
+      const blob = await compressImage(file)
+      const contentType = blob.type || file.type || 'application/octet-stream'
+      const extension = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'image'
+      const path = `comments/${orderId}/${crypto.randomUUID()}.${extension}`
+      const { error } = await supabase.storage.from('orders').upload(path, blob, { contentType })
+      if (error) throw error
+      uploaded.push(path)
+    }
+    const marker = '__YUVELIRIKA_COMMENT_V1__:'
+    const storedText = uploaded.length
+      ? `${marker}${JSON.stringify({ text, images: uploaded })}`
+      : text
+    const { error } = await supabase.from('order_comments').insert({ order_id: orderId, text: storedText })
+    if (error) throw error
+  } catch (error) {
+    if (uploaded.length) await supabase.storage.from('orders').remove(uploaded).catch(() => undefined)
+    throw error
+  }
 }
 
-export async function deleteComment(id: string) {
+export async function deleteComment(id: string, images: { path: string }[] = []) {
   const { error } = await supabase.from('order_comments').delete().eq('id', id)
   if (error) throw error
+  if (images.length) await supabase.storage.from('orders').remove(images.map((image) => image.path)).catch(() => undefined)
 }
 
 export async function changeStatus(order: Order, status: OrderStatus, employeeId: string | null) {

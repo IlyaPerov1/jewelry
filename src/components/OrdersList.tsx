@@ -40,7 +40,14 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
     setError('')
     try {
       const result = await listOrders({ statuses, search: debounced, type })
-      setOrders(overdueOnly ? result.filter((o) => o.status === 'in_progress' && !!o.due_date && o.due_date < todayISO()) : result)
+      const sorted = mode === 'archive'
+        ? [...result].sort((a, b) => {
+            if (a.number == null) return b.number == null ? b.created_at.localeCompare(a.created_at) : 1
+            if (b.number == null) return -1
+            return a.number.localeCompare(b.number, 'ru', { numeric: true }) || b.created_at.localeCompare(a.created_at)
+          })
+        : result
+      setOrders(overdueOnly ? sorted.filter((o) => o.status === 'in_progress' && !!o.due_date && o.due_date < todayISO()) : sorted)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка загрузки')
     } finally {
@@ -110,6 +117,7 @@ export default function OrdersList({ mode }: { mode: 'active' | 'archive' }) {
                   <StatusBadge status={o.status} />
                   <span className="text-xs text-ink-soft">{TYPE_LABEL[o.type]}</span>
                   {o.requires_pb && <span className="text-xs font-semibold text-brass">Пробирная палата</span>}
+                  {o.pb_decision === 'refused' && <span className="text-xs font-semibold text-ink-soft">Отказ от опробирования</span>}
                   {overdue && <span className="text-xs font-semibold text-danger">Просрочен</span>}
                 </div>
                 <div className="mt-1 truncate">{o.customer_name} · {o.phone}</div>

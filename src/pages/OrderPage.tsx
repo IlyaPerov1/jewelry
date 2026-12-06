@@ -31,6 +31,8 @@ export default function OrderPage() {
   const [history, setHistory] = useState<HistoryRow[]>([])
   const [comments, setComments] = useState<OrderComment[]>([])
   const [newComment, setNewComment] = useState('')
+  const [commentPhotos, setCommentPhotos] = useState<File[]>([])
+  const [commentBusy, setCommentBusy] = useState(false)
   const [passport, setPassport] = useState<Passport | null>(null)
   const [sketchUrl, setSketchUrl] = useState<string | null>(null)
   const [completing, setCompleting] = useState(false)
@@ -107,13 +109,17 @@ export default function OrderPage() {
 
   async function postComment() {
     const t = newComment.trim()
-    if (!t || !id) return
+    if ((!t && !commentPhotos.length) || !id || commentBusy) return
+    setCommentBusy(true)
     try {
-      await addComment(id, t)
+      await addComment(id, t, commentPhotos)
       setNewComment('')
+      setCommentPhotos([])
       setComments(await listComments(id))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось сохранить комментарий')
+    } finally {
+      setCommentBusy(false)
     }
   }
 
@@ -144,7 +150,7 @@ export default function OrderPage() {
               <StatusBadge status={order.status} />
               {order.requires_pb && <span className="text-sm font-semibold text-brass">Требуется пробирная палата</span>}
             </div>
-            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · исполнение {dateRu(order.due_date)} · опломбирован {dateRu(order.sealed_at)}</div>
+            <div className="mt-1 text-ink-soft">{TYPE_LABEL[order.type]} · принят {dateRu(order.created_at)} · исполнение {dateRu(order.due_date)} · опробирован {dateRu(order.sealed_at)}</div>
             <div className="mt-3 text-lg font-semibold">{order.customer_name}</div>
             <div>{order.phone}</div>
             {order.address && <div className="text-sm text-ink-soft">{order.address}</div>}
@@ -237,18 +243,27 @@ export default function OrderPage() {
 
         <div className="card">
           <h2 className="h-section">Комментарии</h2>
-          <p className="mb-3 text-xs text-ink-soft">Видны только в программе, в квитанциях не печатаются.</p>
+          <p className="mb-3 text-xs text-ink-soft">Видны только в программе, в квитанциях не печатаются. Можно прикрепить до 5 фото.</p>
           <ul className="mb-3 space-y-2">
             {comments.map((c) => (
               <li key={c.id} className="rounded-md bg-paper p-3 text-sm">
                 <div className="whitespace-pre-wrap">{c.text}</div>
+                {!!c.images?.length && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {c.images.map((image) => image.url ? (
+                      <a key={image.path} href={image.url} target="_blank" rel="noreferrer" title="Открыть фото">
+                        <img src={image.url} alt="Фото из комментария" loading="lazy" className="h-24 w-24 rounded-md border border-ink/15 object-cover" />
+                      </a>
+                    ) : <span key={image.path} className="text-xs text-danger">Фото не загрузилось</span>)}
+                  </div>
+                )}
                 <div className="mt-1 flex items-center justify-between text-xs text-ink-soft">
                   <span>{dateTimeRu(c.created_at)}</span>
                   <button
                     className="hover:text-danger"
                     onClick={async () => {
                       if (!window.confirm('Удалить комментарий?')) return
-                      await deleteComment(c.id)
+                      await deleteComment(c.id, c.images)
                       setComments(await listComments(order.id))
                     }}
                   >
@@ -260,7 +275,32 @@ export default function OrderPage() {
             {comments.length === 0 && <li className="text-sm text-ink-soft">Комментариев пока нет.</li>}
           </ul>
           <textarea className="input" rows={2} placeholder="Написать комментарий…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
-          <button className="btn-primary mt-2" disabled={!newComment.trim()} onClick={postComment}>Добавить комментарий</button>
+          {commentPhotos.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {commentPhotos.map((file, index) => (
+                <span key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-2 rounded-md bg-paper px-2 py-1 text-xs">
+                  <span className="max-w-48 truncate">{file.name}</span>
+                  <button type="button" className="font-bold text-danger" aria-label={`Убрать ${file.name}`} onClick={() => setCommentPhotos((current) => current.filter((_, i) => i !== index))}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <label className="btn-ghost cursor-pointer">
+              Прикрепить фото
+              <input className="sr-only" type="file" accept="image/*" multiple disabled={commentBusy} onChange={(e) => {
+                const selected = Array.from(e.target.files ?? [])
+                if (commentPhotos.length + selected.length > 5) setError('К одному комментарию можно прикрепить не больше 5 фото')
+                setCommentPhotos((current) => {
+                  return [...current, ...selected].slice(0, 5)
+                })
+                e.currentTarget.value = ''
+              }} />
+            </label>
+            <button className="btn-primary" disabled={commentBusy || (!newComment.trim() && !commentPhotos.length)} onClick={() => void postComment()}>
+              {commentBusy ? 'Добавляю…' : 'Добавить комментарий'}
+            </button>
+          </div>
         </div>
 
         <div className="card">
@@ -335,6 +375,7 @@ export default function OrderPage() {
                 employeeName={empName(order.employee_id)}
                 label={label}
                 sketchUrl={sketchUrl}
+                single={printCopies.length === 1}
               />
             ))
           )}

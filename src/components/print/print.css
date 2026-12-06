@@ -1,4 +1,4 @@
-/* Заказы БО-10 печатаются на A5 альбомом; для квитанции ниже задан портретный A5. */
+/* Заказы и квитанции печатаются на A5 альбомом. */
 @page { size: A5 landscape; margin: 4mm; }
 @page bo3 { size: A5 landscape; margin: 4mm; }
 
@@ -11,6 +11,8 @@
 .bo .sign { display: flex; justify-content: space-between; gap: 16mm; margin-top: 7mm; }
 .bo .sign > div { flex: 1; border-top: 1px solid #000; padding-top: 1mm; font-size: 8.5pt; text-align: center; }
 .bo .copy-label { font-size: 8.5pt; font-style: italic; text-align: right; }
+.messenger-icons { display: inline-flex; align-items: center; gap: 1mm; margin-left: 1mm; vertical-align: middle; }
+.messenger-icons svg { display: inline-block; width: 4mm; height: 4mm; }
 
 /* одна форма = одна страница */
 .bo-page { page-break-after: always; break-after: page; break-inside: avoid; page-break-inside: avoid; }
@@ -18,8 +20,10 @@
 .bo:not(.bo-landscape) { page: bo3; }
 
 /* БО-3: выбранный экземпляр занимает отдельный лист A5 альбомом. */
-.bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; break-after: page; page-break-after: always; }
-.bo-half:last-child { break-after: auto; page-break-after: auto; }
+.bo-half { height: 138mm; overflow: hidden; padding-bottom: 3mm; break-after: auto; page-break-after: auto; }
+.bo-half + .bo-half { break-before: page; page-break-before: always; }
+.bo-page.bo-single { break-after: auto; page-break-after: auto; }
+.bo-page.bo-single .bo-half { height: auto; max-height: 138mm; break-after: auto; page-break-after: auto; }
 
 .bo-sketch { border: 1px solid #000; height: 62mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .bo-sketch img { max-width: 100%; max-height: 100%; object-fit: contain; }
